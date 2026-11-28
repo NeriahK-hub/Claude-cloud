@@ -54,6 +54,19 @@ function iosTick() {
   label.remove();
 }
 
+// Ce que l'app voit de l'appareil (Paramètres › Apparence › « Essayer »), pour comprendre pourquoi ça ne vibre pas
+export function hapticsSupport(): { ok: boolean; text: string } {
+  if (typeof navigator === 'undefined') return { ok: false, text: '' };
+  if (isIOS) {
+    const m = navigator.userAgent.match(/OS (\d+)[_.](\d+)/);
+    const v = m ? Number(m[1]) : null;
+    if (v !== null && v < 18) return { ok: false, text: `iPhone avec iOS ${m![1]}.${m![2]} : il faut iOS 18 ou plus récent (Réglages › Général › Mise à jour logicielle).` };
+    return { ok: true, text: `iPhone${v !== null ? ` avec iOS ${m![1]}.${m![2]}` : ''}. Rien senti ? Vérifie Réglages › Sons et vibrations › « Retour haptique système ».` };
+  }
+  if (typeof navigator.vibrate === 'function') return { ok: true, text: 'Téléphone Android (ou autre) : vibration disponible. Rien senti ? Vérifie que la vibration est activée dans les réglages du téléphone.' };
+  return { ok: false, text: 'Cet appareil ne peut pas vibrer depuis une app web (ordinateur, ou navigateur qui ne le permet pas). Essaie sur ton téléphone.' };
+}
+
 type Kind = 'light' | 'success' | 'warning';
 const PATTERNS: Record<Kind, number[]> = { light: [0], success: [0, 110], warning: [0, 90, 180] };
 // Beaucoup d'Android ignorent les vibrations de moins de ~15 ms

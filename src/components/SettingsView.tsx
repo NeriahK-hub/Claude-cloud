@@ -18,7 +18,7 @@ import { DisplaySettings } from './DisplaySettings';
 import { NotificationsSettings } from './NotificationsSettings';
 import { setAutoRates, useAutoRates } from '../lib/rates';
 import { LockSettings } from './AppLock';
-import { hapticsEnabled, setHapticsEnabled } from '../lib/haptics';
+import { haptic, hapticsEnabled, hapticsSupport, setHapticsEnabled } from '../lib/haptics';
 import { ACCENTS, accentVars, setAccent, useAccent } from '../lib/accent';
 import { useIsDesktop } from '../hooks/useIsDesktop';
 import { InterfacePicker } from './InterfacePicker';
@@ -87,6 +87,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ settings, wallets, t
   const desktop = useIsDesktop(); // ordinateur : pas de retour ni de titre en double, contenu sur plusieurs colonnes
   const [theme, setTheme] = useState(getThemePref);
   const [haptics, setHaptics] = useState(hapticsEnabled);
+  const [hapticTest, setHapticTest] = useState<string | null>(null); // ce que l'app voit de l'appareil, après « Essayer »
   const accent = useAccent();
   // Mode simple : les réglages techniques sont rangés sous « Réglages avancés »
   const prefs = useDisplayPrefs();
@@ -238,6 +239,21 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ settings, wallets, t
                 <input type="checkbox" role="switch" checked={checked} onChange={(e) => set(e.target.checked)} className="toggle shrink-0" />
               </label>
             ))}
+            {haptics && (
+              <div className="px-1 py-3 flex items-start justify-between gap-3">
+                <span className="text-xs text-slate-400 leading-snug">{hapticTest ?? 'Appuie sur « Essayer » pour sentir la vibration.'}</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    haptic('success');
+                    setHapticTest(hapticsSupport().text);
+                  }}
+                  className="shrink-0 h-9 px-4 rounded-full bg-slate-100 text-[13px] font-semibold text-slate-700 cursor-pointer"
+                >
+                  Essayer
+                </button>
+              </div>
+            )}
           </div>
         </Block>
         <h3 className="text-[12px] font-semibold uppercase tracking-wider text-slate-400 px-4 mb-1.5">Accueil</h3>
