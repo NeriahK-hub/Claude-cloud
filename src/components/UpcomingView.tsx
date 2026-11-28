@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { ChevronLeft, List, CalendarDays, Plus, X, Repeat, Receipt, ArrowDownLeft, ArrowUpRight, Check, Trash2, ChevronRight, Pause, Play, Pencil, ChevronDown } from 'lucide-react';
+import { ChevronLeft, List, CalendarDays, Plus, X, Repeat, Receipt, ArrowDownLeft, ArrowUpRight, Check, Trash2, ChevronRight, Pause, Play, Pencil, ChevronDown, Clock } from 'lucide-react';
 import { Recurring, Settings, Transaction, Wallet } from '../types';
 import { Category } from '../data/categories';
 import { convertBetween, formatMoney } from '../lib/money';
@@ -37,31 +37,28 @@ const DueRow: React.FC<{
   const late = r.nextDate < today;
   const value = parseFloat(amount.replace(/\s/g, '').replace(',', '.'));
   const isIn = r.direction === 'in';
-  const howMuch = r.amount ? ` de ${money(r.amount, r.currency)}` : '';
-  // La question, en clair
-  const question = r.bill
-    ? r.nextDate > today
-      ? `Facture ${r.title} à payer avant ${dayText(r.nextDate)}`
-      : late
-        ? `Facture ${r.title} en retard (depuis ${dayText(r.nextDate)})`
-        : `Facture ${r.title} à payer aujourd'hui`
-    : isIn
-      ? `${r.title}${howMuch}\u00a0: l'as-tu reçu\u00a0?`
-      : `${r.title}${howMuch}\u00a0: c'est payé\u00a0?`;
+  const days = daysBetween(r.nextDate, today); // jours de retard
+  // Ligne 2 : le montant en gras, puis la question (« 5,49 $ : C'est payé ? »)
+  const question = r.bill ? (r.nextDate > today ? 'À payer' : "À payer aujourd'hui") : isIn ? "L'as-tu reçu\u00a0?" : "C'est payé\u00a0?";
+  // Ligne 3 : quand
+  const when = r.bill && r.nextDate > today ? `Avant le ${dayText(r.nextDate)}` : `Prévu le ${dayText(r.nextDate)}`;
   const yes = isIn ? 'Oui, reçu' : "Oui, c'est payé";
   return (
-    <div className="py-3.5">
+    <div className="py-4">
       <div className="flex items-start gap-3">
-        <IconBadge icon={category?.icon ?? (r.bill ? 'Receipt' : 'Repeat')} image={category?.image} color={category?.color ?? '#64748B'} size="sm" />
+        <IconBadge icon={category?.icon ?? (r.bill ? 'Receipt' : 'Repeat')} image={category?.image} color={category?.color ?? '#64748B'} />
         <div className="flex-1 min-w-0">
-          <p className={`text-[14px] font-semibold leading-snug ${late && r.bill ? 'text-red-600' : 'text-slate-900'}`}>{question}</p>
-          {/* Quand : la date prévue, et le retard en rouge (« lun. 6 oct. · en retard de 20 jours ») */}
-          {!r.bill && (
-            <p className={`text-[12px] mt-0.5 ${late ? 'text-red-600 font-semibold' : 'text-slate-500'}`}>
-              Prévu le {dayText(r.nextDate)} · {whenText(r.nextDate, today).toLowerCase()}
-            </p>
-          )}
-          {r.bill && r.amount && <p className="text-[12px] text-slate-500 mt-0.5">Montant habituel : {money(r.amount, r.currency)}</p>}
+          <p className="text-[15px] font-bold text-slate-900 leading-snug truncate">{r.bill ? `Facture ${r.title}` : r.title}</p>
+          <p className="text-[15px] text-slate-700 leading-snug">
+            {r.amount ? (
+              <>
+                <span className="font-bold text-slate-900 tabular-nums">{money(r.amount, r.currency)}</span>
+                {r.bill ? ` (habituel) : ${question.toLowerCase()}` : `\u00a0: ${question}`}
+              </>
+            ) : (
+              question
+            )}
+          </p>
         </div>
         {onEdit && (
           <button
@@ -73,6 +70,18 @@ const DueRow: React.FC<{
           </button>
         )}
       </div>
+      {/* Quand : la date prévue, et le retard dans une pastille (passe à la ligne si la place manque) */}
+      <div className="mt-2.5 pt-2.5 border-t border-slate-100 flex flex-wrap items-center gap-x-2 gap-y-1.5">
+        <span className="text-[13px] text-slate-500">
+          {when}
+          {!late && ` · ${whenText(r.nextDate, today).toLowerCase()}`}
+        </span>
+        {late && (
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-500/10 text-red-600 text-[12px] font-semibold whitespace-nowrap">
+            <Clock className="w-3 h-3 stroke-[2.6]" /> En retard de {days} jour{days > 1 ? 's' : ''}
+          </span>
+        )}
+      </div>
       {other && (
         <input
           inputMode="decimal"
@@ -82,20 +91,20 @@ const DueRow: React.FC<{
           className="mt-3 w-full h-11 px-4 rounded-xl bg-slate-100 text-sm font-semibold tabular-nums outline-none focus:ring-2 focus:ring-accent animate-fade-in"
         />
       )}
-      <div className="mt-3 flex gap-2">
+      <div className="mt-3.5 flex gap-2">
         <button
           disabled={other && !(value > 0)}
           onClick={() => onConfirm(r, other ? value : undefined)}
-          className="flex-1 h-10 rounded-xl bg-accent hover:bg-accent-hover disabled:opacity-40 text-[13px] font-bold flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.98] transition"
+          className="flex-1 h-11 rounded-xl bg-accent hover:bg-accent-hover disabled:opacity-40 text-[13px] font-bold flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.98] transition"
         >
           <Check className="w-4 h-4 stroke-[2.6]" /> {yes}
         </button>
-        <button onClick={() => onSkip(r)} className="flex-1 h-10 rounded-xl bg-slate-100 text-[13px] font-semibold text-slate-700 cursor-pointer">
+        <button onClick={() => onSkip(r)} className="flex-1 h-11 rounded-xl bg-slate-100 text-[13px] font-semibold text-slate-700 cursor-pointer">
           {skipText(r)}
         </button>
       </div>
       {r.amount && !other && (
-        <button onClick={() => setOther(true)} className="mt-2 text-[12px] font-semibold text-slate-500 underline underline-offset-2 cursor-pointer">
+        <button onClick={() => setOther(true)} className="mt-2.5 text-[12px] font-semibold text-slate-500 underline underline-offset-2 cursor-pointer">
           Le montant était différent ?
         </button>
       )}
