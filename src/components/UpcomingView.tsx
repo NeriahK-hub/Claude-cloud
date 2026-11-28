@@ -249,29 +249,32 @@ export const UpcomingView: React.FC<{
     );
   };
 
-  const summaryP = (
-  <p className="text-[14px] text-slate-600 mb-5 px-1">
-    {month.out === 0 && month.in === 0 ? (
-      month.unknown ? (
-        "D'ici la fin du mois : seulement des factures dont tu tapes le montant au moment de payer."
-      ) : (
-        "Plus rien de prévu d'ici la fin du mois."
-      )
-    ) : (
-      <>
-        D'ici la fin du mois, il reste <b className="text-slate-900 tabular-nums whitespace-nowrap">{money(month.out, settings.mainCurrency)}</b>
-        {other(month.out, settings.mainCurrency) && <span className="tabular-nums whitespace-nowrap"> ({other(month.out, settings.mainCurrency)})</span>} à payer
-        {month.in > 0 && (
-          <>
-            {' '}et <b className="text-emerald-600 tabular-nums whitespace-nowrap">{money(month.in, settings.mainCurrency)}</b>
-            {other(month.in, settings.mainCurrency) && <span className="tabular-nums whitespace-nowrap"> ({other(month.in, settings.mainCurrency)})</span>} à recevoir
-          </>
-        )}
-        {month.unknown && ', sans compter les factures au montant qui change'}.
-      </>
-    )}
-  </p>
+  // D'ici la fin du mois : une petite carte, le montant en grand (et le même dans l'autre devise en dessous)
+  const monthEnd = (() => {
+    const n = new Date();
+    return new Date(n.getFullYear(), n.getMonth() + 1, 0).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
+  })();
+  const stat = (label: string, v: number, tone: string) => (
+    <div className="flex-1 min-w-0 px-4 py-3.5">
+      <p className="text-[12px] font-medium text-slate-500 truncate">{label}</p>
+      <p className={`text-[22px] font-bold tabular-nums leading-tight mt-0.5 truncate ${tone}`}>{money(v, settings.mainCurrency)}</p>
+      {other(v, settings.mainCurrency) && <p className="text-[12px] text-slate-400 tabular-nums truncate">{other(v, settings.mainCurrency)}</p>}
+    </div>
   );
+  const summaryP =
+    month.out === 0 && month.in === 0 ? (
+      <p className="text-[14px] text-slate-500 mb-5 px-1">
+        {month.unknown ? "D'ici la fin du mois : seulement des factures au montant à taper le moment venu." : "Plus rien de prévu d'ici la fin du mois."}
+      </p>
+    ) : (
+      <div className="mb-5">
+        <div className="bg-white rounded-3xl border border-slate-100 flex divide-x divide-slate-100">
+          {(month.out > 0 || month.in === 0) && stat(`À payer d'ici le ${monthEnd}`, month.out, 'text-slate-900')}
+          {month.in > 0 && stat('À recevoir', month.in, 'text-emerald-600')}
+        </div>
+        {month.unknown && <p className="text-[12px] text-slate-400 mt-1.5 px-4">Sans les factures au montant qui change.</p>}
+      </div>
+    );
   const tabsEl = (
   <div role="tablist" className="flex gap-1 p-1 rounded-full bg-slate-200/60 mb-5">
     {([
