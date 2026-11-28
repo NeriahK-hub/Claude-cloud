@@ -75,7 +75,7 @@ export function hapticsSupport(): { ok: boolean; text: string } {
     const m = navigator.userAgent.match(/OS (\d+)[_.](\d+)/);
     const v = m ? Number(m[1]) : null;
     if (v !== null && v < 18) return { ok: false, text: `iPhone avec iOS ${m![1]}.${m![2]} : il faut iOS 18 ou plus récent (Réglages › Général › Mise à jour logicielle).` };
-    return { ok: true, text: `iPhone${v !== null ? ` avec iOS ${m![1]}.${m![2]}` : ''}. Rien senti ? Vérifie Réglages › Sons et vibrations › « Retour haptique système ».` };
+    return { ok: true, text: `iPhone${v !== null ? ` avec iOS ${m![1]}.${m![2]}` : ''}. Rien senti ? Sur certains iPhone, Safari ne laisse pas les sites vibrer, même avec les vibrations activées : Wallo n'y peut rien.` };
   }
   if (typeof navigator.vibrate === 'function') return { ok: true, text: 'Téléphone Android (ou autre) : vibration disponible. Rien senti ? Vérifie que la vibration est activée dans les réglages du téléphone.' };
   return { ok: false, text: 'Cet appareil ne peut pas vibrer depuis une app web (ordinateur, ou navigateur qui ne le permet pas). Essaie sur ton téléphone.' };
