@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { ChevronLeft, List, CalendarDays, Plus, X, Repeat, Receipt, ArrowDownLeft, ArrowUpRight, Check, Trash2, ChevronRight, Pause, Play, Pencil, ChevronDown, Clock, Archive, ArchiveRestore } from 'lucide-react';
+import { ChevronLeft, List, CalendarDays, Plus, X, Repeat, Receipt, ArrowDownLeft, ArrowUpRight, Check, Trash2, ChevronRight, Pause, Play, Pencil, ChevronDown, Clock, Archive } from 'lucide-react';
 import { Recurring, Settings, Transaction, Wallet } from '../types';
 import { Category } from '../data/categories';
 import { convertBetween, formatMoney } from '../lib/money';
@@ -9,6 +9,7 @@ import { useIsDesktop } from '../hooks/useIsDesktop';
 import { groupOf, useUpcomingGroups, UpcomingGroup } from '../lib/upcomingGroups';
 import { GROUP_COLORS } from './UpcomingGroupsSettings';
 import { DateField } from './DatePicker';
+import { ArchiveButton, ArchiveSheet } from './ArchiveSheet';
 import { Group, NavRow, PickRow, SwitchRow } from './FormRows';
 import { AppIcon, IconBadge } from './AppIcon';
 import { askConfirm } from '../lib/confirm';
@@ -398,30 +399,7 @@ export const UpcomingView: React.FC<{
       </div>
     )}
 
-    {/* Archivées : repliées, on les ressort d'un toucher */}
-    {archivedRecs.length > 0 && (
-      <div className="mb-5">
-        <button onClick={() => setShowArchived((x) => !x)} className="w-full flex items-center justify-between px-1 py-2 cursor-pointer">
-          <span className="text-[12px] font-bold text-slate-400 tracking-wider uppercase">Archivées · {archivedRecs.length}</span>
-          <ChevronDown className={`w-4 h-4 text-slate-400 transition-transform ${showArchived ? 'rotate-180' : ''}`} />
-        </button>
-        {showArchived && (
-          <div className="bg-white rounded-3xl border border-slate-100 overflow-hidden divide-y divide-slate-100 animate-fade-in">
-            {archivedRecs.map((r) => (
-              <div key={r.id} className="flex items-center gap-3 px-4 min-h-[60px]">
-                <span className="flex-1 min-w-0 opacity-80">
-                  <span className="block text-[15px] font-semibold text-slate-900 truncate">{r.title}</span>
-                  <span className="block text-[12px] text-slate-500 tabular-nums">{r.amount ? money(r.amount, r.currency) : 'Montant variable'} · {r.bill ? 'Facture' : frequencyText(r)}</span>
-                </span>
-                <button onClick={() => setArchived(r, false)} className="shrink-0 h-9 px-3 rounded-full bg-slate-100 text-[13px] font-semibold text-slate-700 flex items-center gap-1.5 cursor-pointer">
-                  <ArchiveRestore className="w-4 h-4" /> Désarchiver
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-    )}
+
       </>
     )}
     </>
@@ -479,6 +457,7 @@ export const UpcomingView: React.FC<{
           <ChevronLeft className="w-5 h-5" />
         </button>
         <h1 className="flex-1 text-xl font-bold text-slate-900">À venir</h1>
+        <ArchiveButton count={archivedRecs.length} onClick={() => setShowArchived(true)} />
         {allRecurrings.length > 0 && (
           <button onClick={() => setEditing('new')} className="flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-accent text-xs font-bold cursor-pointer">
             <Plus className="w-3.5 h-3.5" /> Ajouter
@@ -516,6 +495,11 @@ export const UpcomingView: React.FC<{
             <button onClick={() => setEditing('new')} className="w-full h-12 rounded-2xl bg-accent hover:bg-accent-hover text-[15px] font-bold flex items-center justify-center gap-2 cursor-pointer active:scale-[0.98] transition">
               <Plus className="w-4 h-4" /> Ajouter
             </button>
+            {archivedRecs.length > 0 && (
+              <button onClick={() => setShowArchived(true)} className="w-full h-11 rounded-2xl bg-white border border-slate-100 text-[14px] font-semibold text-slate-700 flex items-center justify-center gap-2 cursor-pointer">
+                <Archive className="w-4 h-4" /> Archives · {archivedRecs.length}
+              </button>
+            )}
             {summaryCard}
             {subsEl}
           </aside>
@@ -579,6 +563,19 @@ export const UpcomingView: React.FC<{
         />
       )}
 
+      {showArchived && (
+        <ArchiveSheet
+          title="Archivées"
+          hint="Une opération archivée ne compte plus et ne te rappelle plus rien."
+          items={archivedRecs.map((r) => ({ id: r.id, title: r.title, subtitle: `${r.amount ? money(r.amount, r.currency) : 'Montant variable'} · ${r.bill ? 'Facture' : frequencyText(r)}` }))}
+          onRestore={(id) => {
+            const r = archivedRecs.find((x) => x.id === id);
+            if (r) setArchived(r, false);
+            if (archivedRecs.length <= 1) setShowArchived(false);
+          }}
+          onClose={() => setShowArchived(false)}
+        />
+      )}
       {editing && (
         <RecurringSheet
           initial={typeof editing === 'object' ? editing : null}

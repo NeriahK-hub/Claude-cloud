@@ -1,7 +1,8 @@
 import React, { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { takeJump } from '../lib/jumpTo';
+import { ArchiveButton, ArchiveSheet } from './ArchiveSheet';
 import { BudgetDraft, clearBudgetDraft, peekBudgetDraft } from '../lib/budgetDraft';
-import { ChevronLeft, ChevronRight, ChevronDown, Plus, X, Layers, Pencil, Trash2, PieChart, Delete, CalendarDays, HelpCircle, Clock, Archive, ArchiveRestore } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ChevronDown, Plus, X, Layers, Pencil, Trash2, PieChart, Delete, CalendarDays, HelpCircle, Clock, Archive } from 'lucide-react';
 import { Budget, Recurring, Settings, Transaction } from '../types';
 import { occurrencesBetween, ymd, parseDay } from '../lib/recurring';
 import { convertBetween } from '../lib/money';
@@ -118,6 +119,7 @@ export const BudgetsView: React.FC<BudgetsViewProps> = ({
           <ChevronLeft className="w-5 h-5" />
         </button>
         <h1 className="flex-1 text-xl font-bold text-slate-900">Budgets</h1>
+        <ArchiveButton count={archivedList.length} onClick={() => setShowArchived(true)} />
         {rows.length > 0 && (
           <button
             onClick={() => setEditing('new')}
@@ -244,41 +246,26 @@ export const BudgetsView: React.FC<BudgetsViewProps> = ({
         </>
       )}
 
-      {archivedList.length > 0 && (
-        <div className="mt-5">
-          <button onClick={() => setShowArchived((x) => !x)} className="w-full flex items-center justify-between px-1 py-2 cursor-pointer">
-            <span className="text-[12px] font-bold text-slate-400 tracking-wider uppercase">Archivés · {archivedList.length}</span>
-            <ChevronDown className={`w-4 h-4 text-slate-400 transition-transform ${showArchived ? 'rotate-180' : ''}`} />
-          </button>
-          {showArchived && (
-            <div className="bg-white rounded-3xl border border-slate-100 divide-y divide-slate-100 overflow-hidden animate-fade-in">
-              {archivedList.map((b) => {
-                const cat = categories.find((c) => c.id === b.categoryId);
-                return (
-                  <div key={b.id} className="flex items-center gap-3 px-4 min-h-[60px] opacity-80">
-                    <BudgetIcon cat={cat} size="sm" />
-                    <span className="flex-1 min-w-0">
-                      <span className="block text-[15px] font-semibold text-slate-900 truncate">{cat?.name ?? (b.categoryId ? 'Catégorie supprimée' : 'Toutes les dépenses')}</span>
-                      <span className="block text-[12px] text-slate-500 tabular-nums">
-                        {money(b.amount, b.currency)} {b.period === 'custom' ? '' : PERIODS.find((p) => p.id === periodOf(b))!.per}
-                      </span>
-                    </span>
-                    <button
-                      onClick={() => {
-                        haptic('success');
-                        onUpdate(b.id, { archived: false });
-                      }}
-                      className="shrink-0 h-9 px-3 rounded-full bg-slate-100 text-[13px] font-semibold text-slate-700 flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <ArchiveRestore className="w-4 h-4" /> Désarchiver
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-          <p className="text-[12px] text-slate-400 mt-1.5 px-1">Un budget archivé ne compte plus : ni alertes, ni accueil. Son historique est gardé.</p>
-        </div>
+      {showArchived && (
+        <ArchiveSheet
+          title="Budgets archivés"
+          hint="Un budget archivé ne compte plus : ni alertes, ni accueil. Son historique est gardé."
+          items={archivedList.map((b) => {
+            const cat = categories.find((c) => c.id === b.categoryId);
+            return {
+              id: b.id,
+              title: cat?.name ?? (b.categoryId ? 'Catégorie supprimée' : 'Toutes les dépenses'),
+              subtitle: `${money(b.amount, b.currency)}${b.period === 'custom' ? '' : ` ${PERIODS.find((p) => p.id === periodOf(b))!.per}`}`,
+              icon: <BudgetIcon cat={cat} size="sm" />,
+            };
+          })}
+          onRestore={(id) => {
+            haptic('success');
+            onUpdate(id, { archived: false });
+            if (archivedList.length <= 1) setShowArchived(false);
+          }}
+          onClose={() => setShowArchived(false)}
+        />
       )}
 
       {/* Budgets conseillés : aussi quand il n'y a encore aucun budget */}
