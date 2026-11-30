@@ -21,12 +21,13 @@ export interface DisplayPrefs {
   textSize: 'normal' | 'large' | 'xlarge'; // taille du texte et des boutons (Paramètres › Apparence)
   reduceMotion: boolean; // moins d'animations (Paramètres › Apparence)
   hideAmounts: boolean; // l'œil masque aussi les montants des opérations, pas seulement le solde
-  splitPayer: boolean; // À venir : séparer ce que je paie et ce que paie quelqu'un d'autre (désactivé par défaut)
+  groupsOn: boolean; // À venir rangé par groupes (Paramètres › Apparence) : désactivé par défaut
+  groups: { id: string; name: string }[]; // ces groupes, nommés par la personne (« Charges personnelles », « Charges du business »…)
   homeOrder: string[]; // accueil : ordre des cartes (Paramètres › Accueil)
   homeHidden: string[]; // accueil : cartes cachées
 }
 
-export const DEFAULT_PREFS: DisplayPrefs = { number: 'fr', decimals: 'always', date: 'dmy', weekStart: 1, monthStart: 1, yearStart: 0, excludeOption: false, hideBalance: false, homeWalletCard: false, simpleMode: false, iconsOnly: false, festiveOff: false, textSize: 'normal', reduceMotion: false, hideAmounts: false, splitPayer: false, homeOrder: [], homeHidden: ['wallet', 'rates', 'due', 'health', 'badges', 'subs', 'budgets', 'goals'] }; // par défaut : seulement le résumé du mois et les dernières opérations
+export const DEFAULT_PREFS: DisplayPrefs = { number: 'fr', decimals: 'always', date: 'dmy', weekStart: 1, monthStart: 1, yearStart: 0, excludeOption: false, hideBalance: false, homeWalletCard: false, simpleMode: false, iconsOnly: false, festiveOff: false, textSize: 'normal', reduceMotion: false, hideAmounts: false, groupsOn: false, groups: [], homeOrder: [], homeHidden: ['wallet', 'rates', 'due', 'health', 'badges', 'subs', 'budgets', 'goals'] }; // par défaut : seulement le résumé du mois et les dernières opérations
 
 export const NUMBER_LOCALES: Record<DisplayPrefs['number'], string> = { fr: 'fr-FR', en: 'en-US', de: 'de-DE', ch: 'de-CH' };
 

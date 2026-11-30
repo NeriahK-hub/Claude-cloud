@@ -18,6 +18,7 @@ import { DisplaySettings } from './DisplaySettings';
 import { NotificationsSettings } from './NotificationsSettings';
 import { setAutoRates, useAutoRates } from '../lib/rates';
 import { LockSettings } from './AppLock';
+import { UpcomingGroupsSettings } from './UpcomingGroupsSettings';
 import { haptic, hapticsEnabled, hapticsSupport, setHapticsEnabled } from '../lib/haptics';
 import { ACCENTS, accentVars, setAccent, useAccent } from '../lib/accent';
 import { useIsDesktop } from '../hooks/useIsDesktop';
@@ -229,7 +230,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ settings, wallets, t
             {([
               ['Moins d\u2019animations', 'Les écrans s’ouvrent sans mouvement.', prefs.reduceMotion, (v: boolean) => setPrefs({ reduceMotion: v })],
               ['Masquer aussi les montants des opérations', 'Quand l’œil est fermé, la liste des opérations est masquée elle aussi.', prefs.hideAmounts, (v: boolean) => setPrefs({ hideAmounts: v })],
-              ['Qui paie, dans À venir', 'Sépare ce que tu paies toi-même de ce que paie une personne, un business ou une entreprise.', prefs.splitPayer, (v: boolean) => setPrefs({ splitPayer: v })],
               ['Retour haptique', 'Petite vibration au toucher (Android, et iPhone quand Safari le permet).', haptics, (v: boolean) => { setHaptics(v); setHapticsEnabled(v); }],
             ] as const).map(([title, hint, checked, set]) => (
               <label key={title} className="flex items-center justify-between gap-3 px-1 py-3 cursor-pointer">
@@ -255,6 +255,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ settings, wallets, t
                 </button>
               </div>
             )}
+            <UpcomingGroupsSettings />
           </div>
         </Block>
         <h3 className="text-[12px] font-semibold uppercase tracking-wider text-slate-400 px-4 mb-1.5">Accueil</h3>

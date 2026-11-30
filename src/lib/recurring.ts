@@ -1,5 +1,4 @@
 import { Recurring } from '../types';
-import { getPrefs } from './display';
 
 // Opérations qui reviennent et factures : dates, échéances dues, identifiant d'une échéance.
 
@@ -130,13 +129,3 @@ export function countUntil(first: string, until: string, r: Pick<Recurring, 'fre
   return n;
 }
 
-// ---------- Qui paie (facultatif : Paramètres › Apparence › « Qui paie, dans À venir ») ----------
-export const PAYER_KINDS = [
-  { id: 'person', label: 'Une personne', placeholder: 'Son nom (ex. Papa)' },
-  { id: 'business', label: 'Un business', placeholder: 'Nom du business (ex. Boutique Mama Ida)' },
-  { id: 'company', label: 'Une entreprise', placeholder: "Nom de l'entreprise (ex. mon employeur)" },
-] as const;
-// Payée par quelqu'un d'autre : seulement si la séparation est activée (sinon tout est « moi », comme avant)
-export const paidByOther = (r: Recurring) => getPrefs().splitPayer && !!r.payerKind && r.direction === 'out';
-// « Papa », ou « une personne » s'il n'y a pas de nom
-export const payerText = (r: Recurring) => r.payerName?.trim() || (PAYER_KINDS.find((k) => k.id === r.payerKind)?.label.toLowerCase() ?? '');
