@@ -161,6 +161,7 @@ export const budgetRow = (b: Budget): Row => ({
   period: b.period ?? 'month',
   start_date: b.period === 'custom' ? b.from ?? null : null,
   end_date: b.period === 'custom' ? b.to ?? null : null,
+  ...(b.archived !== undefined ? { archived: b.archived } : {}), // migration 20261101
 });
 
 // ---------- Base -> local ----------
@@ -289,6 +290,7 @@ export const budgetFromRow = (r: Row): Budget => ({
   period: (r.period as Budget['period']) ?? 'month',
   from: r.start_date ? String(r.start_date).slice(0, 10) : undefined,
   to: r.end_date ? String(r.end_date).slice(0, 10) : undefined,
+  archived: r.archived === true ? true : undefined,
 });
 
 // ---------- Ristournes ----------
@@ -447,6 +449,7 @@ export const recurringRow = (r: Recurring): Row => ({
   ...(r.note !== undefined ? { note: r.note || null } : {}), // migration 20261023
   ...(r.until !== undefined ? { until_date: r.until || null } : {}), // migration 20261027
   ...(r.group !== undefined ? { group_id: r.group || null } : {}), // migration 20261031
+  ...(r.archived !== undefined ? { archived: r.archived } : {}), // migration 20261101
   next_date: r.nextDate,
   anchor_day: r.anchorDay ?? null,
   mode: r.mode,
@@ -471,6 +474,7 @@ export const recurringFromRow = (r: Row, me: string): Recurring => ({
   note: r.note ? String(r.note) : undefined,
   until: r.until_date ? String(r.until_date).slice(0, 10) : undefined,
   group: r.group_id ? String(r.group_id) : undefined,
+  archived: r.archived === true ? true : undefined,
   nextDate: String(r.next_date).slice(0, 10),
   anchorDay: r.anchor_day != null ? Number(r.anchor_day) : undefined,
   mode: r.mode === 'auto' ? 'auto' : 'ask',

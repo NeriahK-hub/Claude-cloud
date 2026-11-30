@@ -40,7 +40,8 @@ export interface SharedProps {
   onAdjustBalance: (walletId: string, newBalance: number) => void;
   onReorderWallets: (ids: string[]) => void;
   onRemoveDuplicates: (plan: DuplicatePlan) => void;
-  budgets: Budget[];
+  budgets: Budget[]; // sans les archivés
+  allBudgets: Budget[]; // tous (page Budgets, sauvegarde)
   recurrings: Recurring[]; // opérations qui reviennent et factures (portefeuille encore là)
   onAddRecurring: (r: Omit<Recurring, 'id' | 'createdAt' | 'active'>) => void;
   onUpdateRecurring: (id: string, changes: Partial<Recurring>) => void;

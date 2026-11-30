@@ -359,6 +359,7 @@ export const WalletsView: React.FC<WalletsViewProps> = ({ wallets, transactions,
           onEdit={() => setEditing(viewing)}
           onDelete={() => setDeleting(viewing)}
           onRestore={() => onUpdate(viewing.id, { archived: false })}
+          onArchive={viewing.ownerId ? undefined : () => { onUpdate(viewing.id, { archived: true }); setViewingId(null); }}
           onTransfer={active.length > 1 && !viewing.archived ? () => setTransferFrom(viewing.id) : undefined}
           onAdjust={() => setAdjusting(viewing)}
           spending={spending}
@@ -2094,6 +2095,7 @@ const WalletDetail: React.FC<{
   onEdit: () => void;
   onDelete: () => void;
   onRestore: () => void;
+  onArchive?: () => void; // ranger à part (gardé, hors du total)
   onTransfer?: () => void;
   onAdjust: () => void;
   onShare: () => void;
@@ -2103,7 +2105,7 @@ const WalletDetail: React.FC<{
   wallets?: Wallet[]; // objectif : arrondis des autres portefeuilles
   settings?: Settings;
   desktop?: boolean;
-}> = ({ wallet: w, transactions, onBack, onOpenHistory, onEdit, onDelete, onRestore, onTransfer, onAdjust, onShare, onSelectTransaction, onDeposit, spending, wallets, settings, desktop }) => {
+}> = ({ wallet: w, transactions, onBack, onOpenHistory, onEdit, onDelete, onRestore, onArchive, onTransfer, onAdjust, onShare, onSelectTransaction, onDeposit, spending, wallets, settings, desktop }) => {
   const sharingOn = useFeature('sharedWallets');
   const balance = walletBalance(w, transactions);
   const money = (v: number) => formatMoney(v, w.currency);
@@ -2131,7 +2133,7 @@ const WalletDetail: React.FC<{
   const action = (label: string, Icon: typeof Pencil, onClick: () => void, danger = false) => (
     <button
       onClick={onClick}
-      className={`flex-1 min-w-0 flex flex-col items-center gap-1.5 py-3 px-1 rounded-2xl bg-white border border-slate-100 text-[11px] min-[400px]:text-xs font-semibold cursor-pointer hover:bg-slate-50 active:scale-[0.97] transition ${
+      className={`flex-1 min-w-0 flex flex-col items-center gap-1.5 py-3 px-0.5 rounded-2xl bg-white border border-slate-100 text-[10.5px] min-[400px]:text-xs font-semibold tracking-tight cursor-pointer hover:bg-slate-50 active:scale-[0.97] transition ${
         danger ? 'text-red-600' : 'text-slate-700'
       }`}
     >
@@ -2180,11 +2182,12 @@ const WalletDetail: React.FC<{
             <Stat label="Sorties ce mois" value={`−${money(monthOut)}`} tone="text-red-500" />
           </div>
 
-          <div className={`flex gap-2 ${desktop ? '' : 'mb-6'}`}>
+          <div className={`flex gap-1.5 ${desktop ? '' : 'mb-6'}`}>
             {onTransfer && action('Transférer', ArrowLeftRight, onTransfer)}
             {action('Ajuster', SlidersHorizontal, onAdjust)}
             {action('Modifier', Pencil, onEdit)}
-            {w.archived ? action('Restaurer', ArchiveRestore, onRestore) : action(w.ownerId ? 'Quitter' : 'Supprimer', Trash2, onDelete, true)}
+            {w.archived ? action('Désarchiver', ArchiveRestore, onRestore) : onArchive && action('Archiver', Archive, onArchive)}
+            {!w.archived && action(w.ownerId ? 'Quitter' : 'Supprimer', Trash2, onDelete, true)}
           </div>
         </div>
         <div className={desktop ? 'min-w-0' : ''}>

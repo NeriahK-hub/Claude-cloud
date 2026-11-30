@@ -1,7 +1,7 @@
 import React, { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { takeJump } from '../lib/jumpTo';
 import { BudgetDraft, clearBudgetDraft, peekBudgetDraft } from '../lib/budgetDraft';
-import { ChevronLeft, ChevronRight, ChevronDown, Plus, X, Layers, Pencil, Trash2, PieChart, Delete, CalendarDays, HelpCircle, Clock } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ChevronDown, Plus, X, Layers, Pencil, Trash2, PieChart, Delete, CalendarDays, HelpCircle, Clock, Archive, ArchiveRestore } from 'lucide-react';
 import { Budget, Recurring, Settings, Transaction } from '../types';
 import { occurrencesBetween, ymd, parseDay } from '../lib/recurring';
 import { convertBetween } from '../lib/money';
@@ -71,7 +71,10 @@ export const BudgetsView: React.FC<BudgetsViewProps> = ({
   const [preview, setPreview] = useState<BudgetSuggestion | null>(null); // détail d'un budget conseillé, pas encore créé
 
   // Budgets dont la catégorie existe encore
-  const valid = budgets.filter((b) => b.categoryId === null || categories.some((c) => c.id === b.categoryId));
+  const valid = budgets.filter((b) => !b.archived && (b.categoryId === null || categories.some((c) => c.id === b.categoryId)));
+  // Archivés : rangés à part, en bas (on peut les désarchiver)
+  const archivedList = budgets.filter((b) => b.archived);
+  const [showArchived, setShowArchived] = useState(false);
   // Onglets : les périodes qui ont des budgets (le mois d'abord s'il y en a)
   const kinds = PERIODS.map((p) => p.id).filter((k) => valid.some((b) => periodOf(b) === k));
   const [tabPick, setTab] = useState<BudgetPeriod | null>(null);
@@ -241,6 +244,43 @@ export const BudgetsView: React.FC<BudgetsViewProps> = ({
         </>
       )}
 
+      {archivedList.length > 0 && (
+        <div className="mt-5">
+          <button onClick={() => setShowArchived((x) => !x)} className="w-full flex items-center justify-between px-1 py-2 cursor-pointer">
+            <span className="text-[12px] font-bold text-slate-400 tracking-wider uppercase">Archivés · {archivedList.length}</span>
+            <ChevronDown className={`w-4 h-4 text-slate-400 transition-transform ${showArchived ? 'rotate-180' : ''}`} />
+          </button>
+          {showArchived && (
+            <div className="bg-white rounded-3xl border border-slate-100 divide-y divide-slate-100 overflow-hidden animate-fade-in">
+              {archivedList.map((b) => {
+                const cat = categories.find((c) => c.id === b.categoryId);
+                return (
+                  <div key={b.id} className="flex items-center gap-3 px-4 min-h-[60px] opacity-80">
+                    <BudgetIcon cat={cat} size="sm" />
+                    <span className="flex-1 min-w-0">
+                      <span className="block text-[15px] font-semibold text-slate-900 truncate">{cat?.name ?? (b.categoryId ? 'Catégorie supprimée' : 'Toutes les dépenses')}</span>
+                      <span className="block text-[12px] text-slate-500 tabular-nums">
+                        {money(b.amount, b.currency)} {b.period === 'custom' ? '' : PERIODS.find((p) => p.id === periodOf(b))!.per}
+                      </span>
+                    </span>
+                    <button
+                      onClick={() => {
+                        haptic('success');
+                        onUpdate(b.id, { archived: false });
+                      }}
+                      className="shrink-0 h-9 px-3 rounded-full bg-slate-100 text-[13px] font-semibold text-slate-700 flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <ArchiveRestore className="w-4 h-4" /> Désarchiver
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+          <p className="text-[12px] text-slate-400 mt-1.5 px-1">Un budget archivé ne compte plus : ni alertes, ni accueil. Son historique est gardé.</p>
+        </div>
+      )}
+
       {/* Budgets conseillés : aussi quand il n'y a encore aucun budget */}
       <BudgetSuggestions transactions={transactions} categories={categories} settings={settings} budgets={valid} onCreate={(sug) => onAdd({ categoryId: sug.categoryId, amount: sug.amount, currency: settings.mainCurrency, period: 'month' })} onOpen={setPreview} />
 
@@ -260,6 +300,10 @@ export const BudgetsView: React.FC<BudgetsViewProps> = ({
           }}
           onDelete={() => {
             onDelete(viewing.b.id);
+            setViewingId(null);
+          }}
+          onArchive={() => {
+            onUpdate(viewing.b.id, { archived: true });
             setViewingId(null);
           }}
           onSelectTransaction={onSelectTransaction}
@@ -469,11 +513,12 @@ const BudgetDetail: React.FC<{
   onClose: () => void;
   onEdit: () => void;
   onDelete: () => void;
+  onArchive?: () => void;
   suggested?: boolean; // budget conseillé : se crée d'un toucher
   transactions?: Transaction[];
   onCreate?: () => void;
   onSelectTransaction: (tx: Transaction) => void;
-}> = ({ budget: b, cat, status: st, recurrings, categories, settings, month, suggested, transactions = [], onCreate, onClose, onEdit, onDelete, onSelectTransaction }) => {
+}> = ({ budget: b, cat, status: st, recurrings, categories, settings, month, suggested, transactions = [], onCreate, onClose, onEdit, onDelete, onArchive, onSelectTransaction }) => {
   const [confirm, setConfirm] = useState(false);
   const money = (v: number) => formatMoney(v, b.currency);
   // Déjà prévu dans À venir, d'ici la fin de la période (dépenses de cette catégorie, quelle que soit la devise)
@@ -531,6 +576,11 @@ const BudgetDetail: React.FC<{
           <button onClick={onEdit} className="flex-1 py-2.5 rounded-2xl bg-slate-100 hover:bg-slate-200 text-sm font-semibold flex items-center justify-center gap-1.5 cursor-pointer">
             <Pencil className="w-4 h-4" /> Modifier
           </button>
+          {onArchive && (
+            <button onClick={onArchive} className="flex-1 py-2.5 rounded-2xl bg-slate-100 hover:bg-slate-200 text-sm font-semibold flex items-center justify-center gap-1.5 cursor-pointer">
+              <Archive className="w-4 h-4" /> Archiver
+            </button>
+          )}
           <button onClick={() => setConfirm(true)} className="flex-1 py-2.5 rounded-2xl bg-slate-100 hover:bg-red-50 text-red-600 text-sm font-semibold flex items-center justify-center gap-1.5 cursor-pointer">
             <Trash2 className="w-4 h-4" /> Supprimer
           </button>

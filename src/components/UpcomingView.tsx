@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { ChevronLeft, List, CalendarDays, Plus, X, Repeat, Receipt, ArrowDownLeft, ArrowUpRight, Check, Trash2, ChevronRight, Pause, Play, Pencil, ChevronDown, Clock } from 'lucide-react';
+import { ChevronLeft, List, CalendarDays, Plus, X, Repeat, Receipt, ArrowDownLeft, ArrowUpRight, Check, Trash2, ChevronRight, Pause, Play, Pencil, ChevronDown, Clock, Archive, ArchiveRestore } from 'lucide-react';
 import { Recurring, Settings, Transaction, Wallet } from '../types';
 import { Category } from '../data/categories';
 import { convertBetween, formatMoney } from '../lib/money';
@@ -146,7 +146,17 @@ export const UpcomingView: React.FC<{
     }
   };
   const activeGroup = groups && groups.some((g) => g.id === groupSel) ? groupSel : null; // null = tout
-  const recurrings = useMemo(() => (groups && activeGroup ? allRecurrings.filter((r) => groupOf(r, groups) === activeGroup) : allRecurrings), [allRecurrings, groups, activeGroup]);
+  // (les archivées sont à part, tout en bas)
+  const recurrings = useMemo(
+    () => allRecurrings.filter((r) => !r.archived && (!groups || !activeGroup || groupOf(r, groups) === activeGroup)),
+    [allRecurrings, groups, activeGroup]
+  );
+  const archivedRecs = allRecurrings.filter((r) => r.archived);
+  const [showArchived, setShowArchived] = useState(false);
+  const setArchived = (r: Recurring, on: boolean) => {
+    const ended = !!r.until && r.nextDate > r.until; // tous les paiements faits : reste terminée
+    onUpdate(r.id, on ? { archived: true, active: false } : { archived: false, active: !ended });
+  };
 
   // Le même montant dans l'autre devise (« ≈ 17,40 $US ») : devise principale -> 2e devise des Paramètres,
   // autre devise -> devise principale. null si pas d'autre devise ou pas de taux.
@@ -379,12 +389,37 @@ export const UpcomingView: React.FC<{
         </div>
       );
     })}
-    {months.length > 0 && <p className="text-[12px] text-slate-400 -mt-2 mb-5 px-1">Touche une ligne pour la modifier, la mettre en pause ou la supprimer.</p>}
+    {months.length > 0 && <p className="text-[12px] text-slate-400 -mt-2 mb-5 px-1">Touche une ligne pour la modifier, la mettre en pause, l'archiver ou la supprimer.</p>}
 
     {paused.length > 0 && (
       <div className="mb-5 opacity-60">
         <div className={section}>En pause ou terminées</div>
         <div className="bg-white rounded-3xl border border-slate-100 overflow-hidden divide-y divide-slate-100">{paused.map((r) => row(r))}</div>
+      </div>
+    )}
+
+    {/* Archivées : repliées, on les ressort d'un toucher */}
+    {archivedRecs.length > 0 && (
+      <div className="mb-5">
+        <button onClick={() => setShowArchived((x) => !x)} className="w-full flex items-center justify-between px-1 py-2 cursor-pointer">
+          <span className="text-[12px] font-bold text-slate-400 tracking-wider uppercase">Archivées · {archivedRecs.length}</span>
+          <ChevronDown className={`w-4 h-4 text-slate-400 transition-transform ${showArchived ? 'rotate-180' : ''}`} />
+        </button>
+        {showArchived && (
+          <div className="bg-white rounded-3xl border border-slate-100 overflow-hidden divide-y divide-slate-100 animate-fade-in">
+            {archivedRecs.map((r) => (
+              <div key={r.id} className="flex items-center gap-3 px-4 min-h-[60px]">
+                <span className="flex-1 min-w-0 opacity-80">
+                  <span className="block text-[15px] font-semibold text-slate-900 truncate">{r.title}</span>
+                  <span className="block text-[12px] text-slate-500 tabular-nums">{r.amount ? money(r.amount, r.currency) : 'Montant variable'} · {r.bill ? 'Facture' : frequencyText(r)}</span>
+                </span>
+                <button onClick={() => setArchived(r, false)} className="shrink-0 h-9 px-3 rounded-full bg-slate-100 text-[13px] font-semibold text-slate-700 flex items-center gap-1.5 cursor-pointer">
+                  <ArchiveRestore className="w-4 h-4" /> Désarchiver
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     )}
       </>
@@ -559,6 +594,7 @@ export const UpcomingView: React.FC<{
             setEditing(null);
           }}
           onToggle={typeof editing === 'object' ? () => { onUpdate(editing.id, { active: !editing.active }); setEditing(null); } : undefined}
+          onArchive={typeof editing === 'object' ? () => { setArchived(editing, true); setEditing(null); } : undefined}
           onDelete={
             typeof editing === 'object'
               ? async () => {
@@ -590,8 +626,9 @@ const RecurringSheet: React.FC<{
   onSave: (r: Omit<Recurring, 'id' | 'createdAt' | 'active'>) => void;
   onToggle?: () => void;
   onDelete?: () => void;
+  onArchive?: () => void;
   defaultGroup?: string | null; // groupe choisi en haut d'À venir (nouvelle opération)
-}> = ({ initial, prefill, bill, wallets, categories, defaultCurrency, onClose, onSave, onToggle, onDelete, defaultGroup }) => {
+}> = ({ initial, prefill, bill, wallets, categories, defaultCurrency, onClose, onSave, onToggle, onDelete, onArchive, defaultGroup }) => {
   const seed = initial ?? prefill;
   const [kind, setKind] = useState<Kind>(initial ? (initial.bill ? 'bill' : initial.direction) : bill ? 'bill' : 'out');
   const [title, setTitle] = useState(seed?.title ?? '');
@@ -990,6 +1027,11 @@ const RecurringSheet: React.FC<{
               {onToggle && (
                 <button onClick={onToggle} className="w-full flex items-center gap-3 px-4 min-h-[48px] text-left text-[15px] text-blue-600 cursor-pointer active:bg-slate-200/60">
                   {initial.active ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />} {initial.active ? 'Mettre en pause' : 'Reprendre'}
+                </button>
+              )}
+              {onArchive && (
+                <button onClick={onArchive} className="w-full flex items-center gap-3 px-4 min-h-[48px] text-left text-[15px] text-blue-600 cursor-pointer active:bg-slate-200/60">
+                  <Archive className="w-4 h-4" /> Archiver
                 </button>
               )}
               {onDelete && (
