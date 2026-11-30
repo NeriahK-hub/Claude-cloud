@@ -6,7 +6,7 @@
 //   Remboursement de dette (je rends)-> je dois −
 import { DebtShare, Settings, Transaction } from '../types';
 import { convertBetween, toMain } from './money';
-import { shareTotals, waitingForMe } from './debtShares';
+import { isLive, shareTotals, waitingForMe } from './debtShares';
 
 export type DebtSide = 'receivable' | 'payable'; // on me doit / je dois
 
@@ -17,11 +17,35 @@ const KINDS: Record<string, { side: DebtSide; grows: boolean }> = {
   'debt-repay': { side: 'payable', grows: false },
 };
 
-export const isDebtTransaction = (t: Transaction) => !!t.categoryId && t.categoryId in KINDS;
+// Catégories Dette / Prêt créées par la personne (« Emprunt », « Prêt à la famille »…) : ramenées à l'une
+// des 4 de l'app. Sous-catégorie : celle de son parent. Sinon, d'après le sens de l'argent et le nom :
+// l'argent entre = j'emprunte (ou on me rembourse, si le nom parle de remboursement), il sort = je prête (ou je rembourse).
+// Rempli par l'app à chaque changement des catégories (setDebtCategories).
+let custom: Record<string, string> = {};
+const REPAY = /rembours|repay|retour|rendu|rendre/i;
+export function setDebtCategories(cats: { id: string; name: string; type: string; parentId?: string; direction?: 'in' | 'out' }[]) {
+  const next: Record<string, string> = {};
+  const byId = new Map(cats.map((c) => [c.id, c]));
+  for (const c of cats) {
+    if (c.id in KINDS) continue;
+    let p = c.parentId ? byId.get(c.parentId) : undefined;
+    for (let i = 0; p && !(p.id in KINDS) && i < 5; i++) p = p.parentId ? byId.get(p.parentId) : undefined;
+    if (p && p.id in KINDS) next[c.id] = p.id;
+    else if (c.type === 'debt') {
+      const repay = REPAY.test(c.name);
+      next[c.id] = c.direction === 'out' ? (repay ? 'debt-repay' : 'loan-given') : repay ? 'loan-back' : 'debt-taken';
+    }
+  }
+  custom = next;
+}
+const kindKey = (categoryId?: string) => (!categoryId ? undefined : categoryId in KINDS ? categoryId : custom[categoryId]);
+
+export const isDebtTransaction = (t: Transaction) => !!kindKey(t.categoryId);
 
 // Côté et sens d'une catégorie Dette / Prêt (null : autre catégorie)
 export function debtKindOf(categoryId?: string): { side: DebtSide; kind: 'more' | 'repay' } | null {
-  const k = categoryId ? KINDS[categoryId] : undefined;
+  const id = kindKey(categoryId);
+  const k = id ? KINDS[id] : undefined;
   return k ? { side: k.side, kind: k.grows ? 'more' : 'repay' } : null;
 }
 
@@ -45,6 +69,7 @@ export interface DebtEntry {
   share?: DebtShare; // dette partagée avec la personne (les montants viennent du carnet commun)
   currency?: string; // devise des montants : celle de la dette partagée, ou celle choisie à la saisie si toutes ses opérations l'ont (sinon : devise principale)
   waiting?: number; // partagée : mouvements de l'autre qui attendent ma réponse
+  sent?: number; // partagée : mouvements que j'ai notés, en attente de l'autre (ou refusés) : pas encore comptés
   due?: string; // échéance la plus proche des prêts / emprunts du tour (AAAA-MM-JJ)
 }
 
@@ -99,7 +124,7 @@ export function debtsSummary(transactions: Transaction[], settings: Settings, sh
   const known = [...new Set(txs.map(personOf).filter((x): x is string => !!x))];
   const byKey = new Map<string, { name: string; side: DebtSide; txs: Transaction[] }>();
   for (const t of txs) {
-    const kind = KINDS[t.categoryId!];
+    const kind = KINDS[kindKey(t.categoryId)!];
     const name = personOf(t) ?? guessPerson(t.title, known) ?? NO_NAME;
     const key = debtKey(kind.side, name);
     const g = byKey.get(key) ?? { name, side: kind.side, txs: [] };
@@ -107,7 +132,7 @@ export function debtsSummary(transactions: Transaction[], settings: Settings, sh
     byKey.set(key, g);
   }
   const main = (v: number, c: string) => Math.abs(toMain(v, c, settings));
-  const grows = (t: Transaction) => KINDS[t.categoryId!].grows;
+  const grows = (t: Transaction) => KINDS[kindKey(t.categoryId)!].grows;
   const delta = (t: Transaction) => (grows(t) ? main(t.amount, t.currency) + (t.interest ? main(t.interest, t.currency) : 0) : -main(t.amount, t.currency));
   const map = new Map<string, DebtEntry>();
   for (const [key, g] of byKey) {
@@ -142,7 +167,9 @@ export function debtsSummary(transactions: Transaction[], settings: Settings, sh
     const key = debtKey(sh.side, sh.person);
     const t = shareTotals(sh, settings);
     const last = t.current.reduce((m, x) => (x.date > m ? x.date : m), '');
-    map.set(key, { key, name: sh.person, side: sh.side, total: t.total, interest: t.interest, paid: t.paid, left: t.left, currency: t.currency, txs: [], last, share: sh, waiting: waitingForMe(sh, me) });
+    const sent = isLive(sh) ? sh.moves.filter((m) => m.pending && m.recordedBy === me && !m.deleteRequestedBy).length : 0;
+    const lastAll = sh.moves.reduce((m, x) => (x.date > m ? x.date : m), last);
+    map.set(key, { key, name: sh.person, side: sh.side, total: t.total, interest: t.interest, paid: t.paid, left: t.left, currency: t.currency, txs: [], last: lastAll, share: sh, waiting: waitingForMe(sh, me), sent });
   }
   // Tri sur le reste ramené à la devise principale (une dette peut garder sa propre devise)
   const inMain = (e: DebtEntry) => (e.currency ? toMain(e.left, e.currency, settings) : e.left);

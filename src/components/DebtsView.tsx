@@ -5,7 +5,9 @@ import { DebtMove, DebtShare, Settings, Transaction, Wallet } from '../types';
 import type { Cloud } from '../lib/sync/useCloud';
 import { DebtActions, DebtSummary, InterestSheet, SharedDebtDetail } from './SharedDebt';
 import { convertBetween, formatMoney, toMain } from '../lib/money';
-import { DEBT_CATEGORY, debtKey, debtsSummary, DebtEntry, DebtSide, dueLevel, NO_NAME, samePerson } from '../lib/debts';
+import { PersonField } from './PersonField';
+import { personColor } from '../lib/contacts';
+import { DEBT_CATEGORY, debtKey, debtKindOf, debtsSummary, DebtEntry, DebtSide, dueLevel, NO_NAME, samePerson } from '../lib/debts';
 import { DateField, formatDay, localDay } from './DatePicker';
 import { MemberAvatar } from './Members';
 import { TransactionItem } from './TransactionItem';
@@ -53,8 +55,7 @@ interface DebtsViewProps {
   onRemoveInterest?: (txId: string) => void; // retirer les intérêts notés sur un prêt
 }
 
-const COLORS = ['#F97316', '#3B82F6', '#EC4899', '#14B8A6', '#8B5CF6', '#EAB308', '#EF4444', '#0EA5E9'];
-const colorOf = (name: string) => COLORS[[...name].reduce((s, c) => s + c.charCodeAt(0), 0) % COLORS.length];
+const colorOf = personColor;
 const day = (iso: string) => new Date(iso).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' });
 // « 29 sept. » cette année, « 19 mai 2025 » avant
 const shortDay = (iso: string) => {
@@ -83,7 +84,8 @@ export const DebtsView: React.FC<DebtsViewProps> = ({ transactions, settings, on
 
   const entries = useMemo(() => debtsSummary(transactions, settings, shared?.shares, shared?.me), [transactions, settings, shared?.shares, shared?.me]);
   // Réglé = plus rien à payer et rien qui attend ma réponse
-  const isOpen = (e: DebtEntry) => e.left > 0.004 || (e.waiting ?? 0) > 0;
+  // (un mouvement que j'ai noté et que l'autre n'a pas encore confirmé ne compte pas encore, mais on le montre)
+  const isOpen = (e: DebtEntry) => e.left > 0.004 || (e.waiting ?? 0) > 0 || (e.sent ?? 0) > 0;
   const open = entries.filter((e) => e.side === side && isOpen(e));
   const settled = entries.filter((e) => e.side === side && !isOpen(e));
   // Montants d'une ligne : dans la devise de la dette (partagée, ou choisie à la saisie), sinon la principale
@@ -155,6 +157,8 @@ export const DebtsView: React.FC<DebtsViewProps> = ({ transactions, settings, on
           <div className="mt-1.5 flex items-center justify-between gap-2 text-[12px] text-slate-500">
             {(e.waiting ?? 0) > 0 ? (
               <span className="px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 text-[11px] font-bold">{e.waiting} à confirmer</span>
+            ) : (e.sent ?? 0) > 0 ? (
+              <span className="px-2 py-0.5 rounded-full bg-slate-500/10 text-slate-600 text-[11px] font-bold">En attente de {e.name.split(' ')[0]}</span>
             ) : (
               <span className="tabular-nums">{Math.round(ratio * 100)} % remboursé</span>
             )}
@@ -255,7 +259,7 @@ export const DebtsView: React.FC<DebtsViewProps> = ({ transactions, settings, on
           // Échéance : posée sur les prêts / emprunts du tour en cours (la plus proche compte)
           onSetDue={(day) =>
             onEdit(
-              viewing.txs.filter((t) => t.categoryId === DEBT_CATEGORY[viewing.side].more).map((t) => ({ id: t.id, changes: { dueDate: day } })),
+              viewing.txs.filter((t) => debtKindOf(t.categoryId)?.kind === 'more').map((t) => ({ id: t.id, changes: { dueDate: day } })),
               day ? `À rembourser le ${formatDay(day).toLowerCase()}` : 'Date de remboursement retirée'
             )
           }
@@ -510,7 +514,7 @@ const DebtEditor: React.FC<{
   const parse = (v: string) => Number(v.replace(/\s/g, '').replace(',', '.'));
   const amounts = Object.fromEntries(Object.entries(texts).map(([id, v]) => [id, parse(v)]));
   const invalid = Object.values(amounts).some((v) => !(v > 0));
-  const grows = (t: Transaction) => t.categoryId === DEBT_CATEGORY[e.side].more;
+  const grows = (t: Transaction) => debtKindOf(t.categoryId)?.kind === 'more';
   // Reste recalculé avec les montants saisis
   const inDebt = (v: number, c: string) => (e.currency ? convertBetween(v, c, e.currency, settings) ?? toMain(v, c, settings) : toMain(v, c, settings));
   const sum = (list: Transaction[]) => list.reduce((s, t) => s + (amounts[t.id] > 0 ? Math.abs(inDebt(amounts[t.id], t.currency)) : 0), 0);
@@ -569,7 +573,7 @@ const DebtEditor: React.FC<{
         </div>
 
         <label className="block text-xs font-bold text-slate-500 mb-1">Nom</label>
-        <input value={name} onChange={(ev) => setName(ev.target.value)} placeholder="Nom de la personne" className={field} />
+        <PersonField value={name} onChange={setName} placeholder="Nom de la personne" />
         {suggestions.length > 0 && (
           <div className="mt-2">
             <div className="text-[12px] text-slate-500 mb-1.5">C'est la même personne que… (les deux seront regroupées)</div>

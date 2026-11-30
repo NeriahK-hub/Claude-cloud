@@ -1,7 +1,8 @@
 import React, { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { takeJump } from '../lib/jumpTo';
+import { ArchiveButton, ArchiveSheet } from './ArchiveSheet';
 import { BudgetDraft, clearBudgetDraft, peekBudgetDraft } from '../lib/budgetDraft';
-import { ChevronLeft, ChevronRight, ChevronDown, Plus, X, Layers, Pencil, Trash2, PieChart, Delete, CalendarDays, HelpCircle, Clock } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ChevronDown, Plus, X, Layers, Pencil, Trash2, PieChart, Delete, CalendarDays, HelpCircle, Clock, Archive } from 'lucide-react';
 import { Budget, Recurring, Settings, Transaction } from '../types';
 import { occurrencesBetween, ymd, parseDay } from '../lib/recurring';
 import { convertBetween } from '../lib/money';
@@ -71,7 +72,10 @@ export const BudgetsView: React.FC<BudgetsViewProps> = ({
   const [preview, setPreview] = useState<BudgetSuggestion | null>(null); // détail d'un budget conseillé, pas encore créé
 
   // Budgets dont la catégorie existe encore
-  const valid = budgets.filter((b) => b.categoryId === null || categories.some((c) => c.id === b.categoryId));
+  const valid = budgets.filter((b) => !b.archived && (b.categoryId === null || categories.some((c) => c.id === b.categoryId)));
+  // Archivés : rangés à part, en bas (on peut les désarchiver)
+  const archivedList = budgets.filter((b) => b.archived);
+  const [showArchived, setShowArchived] = useState(false);
   // Onglets : les périodes qui ont des budgets (le mois d'abord s'il y en a)
   const kinds = PERIODS.map((p) => p.id).filter((k) => valid.some((b) => periodOf(b) === k));
   const [tabPick, setTab] = useState<BudgetPeriod | null>(null);
@@ -97,7 +101,7 @@ export const BudgetsView: React.FC<BudgetsViewProps> = ({
   const total = global ? global.b.amount : rows.reduce((s, r) => s + r.b.amount, 0);
   const spent = global ? global.st.spent : rows.reduce((s, r) => s + r.st.spent, 0);
   const currency = global?.b.currency ?? rows[0]?.b.currency ?? main;
-  const money = (v: number, c = currency) => formatMoney(v, c);
+  const money = (v: number, c = currency) => formatMoney(v, c, { ...getPrefs(), decimals: 'auto' }); // pas de « ,00 »
   // Estimations (≈) : arrondies, sans centimes
   const about = (v: number, c = currency) => formatMoney(Math.round(v), c, { ...getPrefs(), decimals: 'never' });
 
@@ -115,6 +119,7 @@ export const BudgetsView: React.FC<BudgetsViewProps> = ({
           <ChevronLeft className="w-5 h-5" />
         </button>
         <h1 className="flex-1 text-xl font-bold text-slate-900">Budgets</h1>
+        <ArchiveButton count={archivedList.length} onClick={() => setShowArchived(true)} />
         {rows.length > 0 && (
           <button
             onClick={() => setEditing('new')}
@@ -183,31 +188,23 @@ export const BudgetsView: React.FC<BudgetsViewProps> = ({
         </div>
       ) : (
         <>
-          {/* Résumé : un anneau qui se remplit, ce qu'il reste en grand, puis trois repères */}
+          {/* Résumé : ce qu'il reste en grand, une barre, puis le rythme */}
           <div className="bg-white rounded-3xl border border-slate-100 p-5 mb-4">
-            <div className="flex items-center gap-4">
-              <Ring ratio={spent / (total || 1)} />
-              <div className="min-w-0 flex-1">
-                <div className="text-[13px] font-medium text-slate-500">
-                  {total - spent < 0 ? 'Dépassé de' : isNow ? 'Il te reste' : 'Non dépensé'}
-                </div>
-                <div className={`${money(Math.abs(total - spent)).length > 14 ? 'text-[20px]' : 'text-[26px]'} leading-tight font-bold tracking-tight tabular-nums break-words ${total - spent < 0 ? 'text-red-600' : 'text-slate-900'}`}>
-                  {money(Math.abs(total - spent))}
-                </div>
-                <div className="text-[12px] text-slate-400 mt-0.5">sur {money(total)}</div>
-                <div className="flex flex-wrap items-center gap-1.5 mt-2">
-                  <span className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[12px] font-semibold text-slate-700 tabular-nums" style={{ background: `${RING_COLOR(spent / (total || 1))}1f` }}>
-                    <span className="w-1.5 h-1.5 rounded-full" style={{ background: RING_COLOR(spent / (total || 1)) }} />
-                    {money(spent)} dépensés
-                  </span>
-                  {isNow && total - spent >= 0 && (
-                    <span className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[12px] font-semibold text-slate-500 bg-slate-100 whitespace-nowrap">
-                      <Clock className="w-3 h-3" />
-                      {daysLeft} jour{daysLeft > 1 ? 's' : ''}
-                    </span>
-                  )}
-                </div>
-              </div>
+            <div className="flex items-baseline justify-between gap-3">
+              <span className="text-[13px] font-medium text-slate-500">{total - spent < 0 ? 'Dépassé de' : isNow ? 'Il te reste' : 'Non dépensé'}</span>
+              {isNow && total - spent >= 0 && (
+                <span className="text-[12px] font-medium text-slate-400 whitespace-nowrap">
+                  encore {daysLeft} jour{daysLeft > 1 ? 's' : ''}
+                </span>
+              )}
+            </div>
+            <div className={`${money(Math.abs(total - spent)).length > 14 ? 'text-[26px]' : 'text-[34px]'} leading-tight font-bold tracking-tight tabular-nums mt-0.5 ${total - spent < 0 ? 'text-red-600' : 'text-slate-900'}`}>
+              {money(Math.abs(total - spent))}
+            </div>
+            <Bar ratio={spent / (total || 1)} big />
+            <div className="flex items-center justify-between gap-3 mt-2 text-[12px] text-slate-500 tabular-nums">
+              <span>{money(spent)} dépensés</span>
+              <span>sur {money(total)}</span>
             </div>
             {(range || rows.length === 1) && <PaceRows spent={spent} amount={total} range={range ?? rows[0].st} money={about} />}
           </div>
@@ -223,15 +220,18 @@ export const BudgetsView: React.FC<BudgetsViewProps> = ({
                 <div className="flex-1 min-w-0">
                   <div className="flex items-baseline justify-between gap-2">
                     <span className="text-[15px] font-semibold text-slate-900 truncate">{cat?.name ?? 'Toutes les dépenses'}</span>
-                    <span className="text-[12px] font-semibold tabular-nums text-slate-400 shrink-0">{Math.round(st.ratio * 100)} %</span>
+                    <span className={`text-[14px] font-bold tabular-nums shrink-0 ${st.left < 0 ? 'text-red-600' : 'text-slate-900'}`}>
+                      <span className="text-[12px] font-medium text-slate-400">{st.left < 0 ? 'dépassé ' : 'reste '}</span>
+                      {money(Math.abs(st.left), b.currency)}
+                    </span>
                   </div>
                   <Bar ratio={st.ratio} />
-                  <div className={`mt-1.5 text-[13px] font-semibold tabular-nums ${st.left < 0 ? 'text-red-600' : 'text-slate-700'}`}>
-                    {st.left < 0 ? `Dépassé de ${money(-st.left, b.currency)}` : `Reste ${money(st.left, b.currency)}`}
-                  </div>
-                  <div className="text-[12px] tabular-nums text-slate-500">
-                    {money(st.spent, b.currency)} dépensés sur {money(b.amount, b.currency)}
-                    {custom && ` · ${rangeText(st)}`}
+                  <div className="flex items-baseline justify-between gap-2 mt-1.5 text-[12px] tabular-nums text-slate-500">
+                    <span className="truncate">
+                      {money(st.spent, b.currency)} sur {money(b.amount, b.currency)}
+                      {custom && ` · ${rangeText(st)}`}
+                    </span>
+                    <span className={`shrink-0 ${st.left < 0 ? 'text-red-600 font-semibold' : ''}`}>{Math.round(st.ratio * 100)} %</span>
                   </div>
                 </div>
               </button>
@@ -239,6 +239,28 @@ export const BudgetsView: React.FC<BudgetsViewProps> = ({
           </div>
           <BudgetHistory budgets={valid} transactions={transactions} categories={categories} settings={settings} />
         </>
+      )}
+
+      {showArchived && (
+        <ArchiveSheet
+          title="Budgets archivés"
+          hint="Un budget archivé ne compte plus : ni alertes, ni accueil. Son historique est gardé."
+          items={archivedList.map((b) => {
+            const cat = categories.find((c) => c.id === b.categoryId);
+            return {
+              id: b.id,
+              title: cat?.name ?? (b.categoryId ? 'Catégorie supprimée' : 'Toutes les dépenses'),
+              subtitle: `${money(b.amount, b.currency)}${b.period === 'custom' ? '' : ` ${PERIODS.find((p) => p.id === periodOf(b))!.per}`}`,
+              icon: <BudgetIcon cat={cat} size="sm" />,
+            };
+          })}
+          onRestore={(id) => {
+            haptic('success');
+            onUpdate(id, { archived: false });
+            if (archivedList.length <= 1) setShowArchived(false);
+          }}
+          onClose={() => setShowArchived(false)}
+        />
       )}
 
       {/* Budgets conseillés : aussi quand il n'y a encore aucun budget */}
@@ -260,6 +282,10 @@ export const BudgetsView: React.FC<BudgetsViewProps> = ({
           }}
           onDelete={() => {
             onDelete(viewing.b.id);
+            setViewingId(null);
+          }}
+          onArchive={() => {
+            onUpdate(viewing.b.id, { archived: true });
             setViewingId(null);
           }}
           onSelectTransaction={onSelectTransaction}
@@ -322,106 +348,30 @@ export const BudgetsView: React.FC<BudgetsViewProps> = ({
 const PaceRows: React.FC<{ spent: number; amount: number; range: { start: Date; end: Date }; money: (v: number) => string }> = ({ spent, amount, range, money }) => {
   const p = budgetPace(spent, amount, range);
   const over = p.projected > amount;
-  const [help, setHelp] = useState(false);
-  // « 5 417 CDF » -> nombre en grand, « CDF » en petit : ça tient toujours dans la case
-  const split = (v: number): [string, string] => {
-    const t = money(v).trim();
-    const after = t.match(/^(.*\d)[\s\u00a0\u202f]*([^\d\s\u00a0\u202f].*)$/); // « 5 417 CDF », « 19 $US »
-    if (after) return [after[1], after[2]];
-    const before = t.match(/^([^\d\s\u00a0\u202f-]+)[\s\u00a0\u202f]*(.*\d)$/); // « $ 19 »
-    if (before) return [before[2], before[1]];
-    return [t, ''];
-  };
-  const tile = (label: [string, string], value: number | string, tone = 'text-slate-900') => {
-    let [num, unit] = typeof value === 'number' ? split(value) : [value, ''];
-    // Très grands montants : « 14,6 M » (un million et plus) pour tenir dans la case
-    if (typeof value === 'number' && Math.abs(value) >= 1e6) num = new Intl.NumberFormat('fr-FR', { notation: 'compact', maximumFractionDigits: 1 }).format(value);
-    const approx = typeof value === 'number' && Math.round(value) !== 0;
-    return (
-      <div className="rounded-2xl bg-slate-100 px-2.5 py-3 min-w-0 flex flex-col gap-1.5">
-        <div className="text-[12px] leading-tight font-medium text-slate-500">
-          <span className="block truncate">{label[0]}</span>
-          <span className="block truncate">{label[1]}</span>
-        </div>
-        <div className={`min-w-0 ${tone}`}>
-          <div className={`font-bold tabular-nums leading-tight whitespace-nowrap ${num.length > 9 ? 'text-[12px]' : num.length > 7 ? 'text-[14px]' : 'text-[17px]'}`}>
-            {approx && <span className="font-semibold opacity-60 mr-0.5">≈</span>}
-            {num}
-          </div>
-          {unit && <div className="text-[11px] font-semibold opacity-60">{unit}</div>}
-        </div>
-      </div>
-    );
-  };
+  const stat = (label: string, value: string, tone: string, right = false) => (
+    <div className={`min-w-0 flex-1 ${right ? 'text-right' : ''}`}>
+      <div className="text-[12px] text-slate-500">{label}</div>
+      <div className={`${value.length > 12 ? 'text-[15px]' : 'text-[17px]'} font-bold tabular-nums leading-tight whitespace-nowrap ${tone}`}>{value}</div>
+    </div>
+  );
   return (
     <>
-      <div className={`grid gap-2 mt-4 ${p.current ? 'grid-cols-3' : 'grid-cols-1'}`}>
-        {p.current && tile(['Tu peux', 'par jour'], spent >= amount ? 'Épuisé' : p.perDayAllowed, spent >= amount ? 'text-red-600' : 'text-emerald-600')}
-        {p.current && tile(['Prévu', 'à la fin'], p.projected, over ? 'text-red-600' : p.projected >= amount * 0.8 ? 'text-amber-600' : 'text-emerald-600')}
-        {tile(['Dépensé', 'par jour'], p.perDay, 'text-sky-500')}
+      <div className="flex items-start justify-between gap-3 mt-4 pt-4 border-t border-slate-100">
+        {p.current
+          ? stat('Possible par jour', spent >= amount ? 'Épuisé' : `≈ ${money(p.perDayAllowed)}`, spent >= amount ? 'text-red-600' : 'text-emerald-600')
+          : stat('Moyenne par jour', `≈ ${money(p.perDay)}`, 'text-slate-900')}
+        {p.current && spent > 0 && stat('Ta moyenne par jour', `≈ ${money(p.perDay)}`, 'text-slate-900', true)}
       </div>
-      {p.current && over && (
-        <p className="text-[12px] text-red-600 mt-2">À ce rythme, tu dépasseras de {money(p.projected - amount)}.</p>
-      )}
-      {p.current && !over && spent > 0 && (
-        p.projected >= amount * 0.8
-          ? <p className="text-[12px] text-amber-600 mt-2">Tu y arrives de justesse : à ce train-là, il ne te restera que {money(amount - p.projected)}.</p>
-          : <p className="text-[12px] text-emerald-600 mt-2">Tu es dans le bon rythme : à ce train-là, il te restera environ {money(amount - p.projected)}.</p>
-      )}
-      {/* Petite explication des trois cases, ouverte à la demande */}
-      {p.current && (
-        <>
-          <button
-            type="button"
-            onClick={() => setHelp((h) => !h)}
-            aria-expanded={help}
-            className="mt-3 inline-flex items-center gap-1.5 text-[12px] font-semibold text-slate-500 cursor-pointer"
-          >
-            <HelpCircle className="w-3.5 h-3.5" />
-            Que veulent dire ces chiffres ?
-            <ChevronDown className={`w-3.5 h-3.5 transition-transform duration-300 ${help ? 'rotate-180' : ''}`} />
-          </button>
-          <div className={`grid transition-[grid-template-rows,opacity] duration-300 ease-out ${help ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'}`}>
-            <ul className="overflow-hidden text-[12px] leading-snug text-slate-500 space-y-1.5 [&_b]:font-semibold [&_b]:text-slate-700">
-              <li className="pt-2"><b>Tu peux par jour</b> : ce que tu peux dépenser chaque jour pour finir sans dépasser.</li>
-              <li><b>Prévu à la fin</b> : ce que tu auras dépensé à la fin si tu continues comme maintenant.</li>
-              <li><b>Dépensé par jour</b> : ce que tu dépenses en moyenne chaque jour depuis le début.</li>
-            </ul>
-          </div>
-        </>
+      {p.current && spent > 0 && (
+        <p className={`text-[12px] mt-2.5 ${over ? 'text-red-600' : p.projected >= amount * 0.8 ? 'text-amber-600' : 'text-emerald-600'}`}>
+          {over
+            ? `À ce rythme, tu dépasseras de ${money(p.projected - amount)}.`
+            : p.projected >= amount * 0.8
+              ? `Tu y arrives de justesse : il te restera environ ${money(amount - p.projected)}.`
+              : `Bon rythme : il te restera environ ${money(amount - p.projected)}.`}
+        </p>
       )}
     </>
-  );
-};
-
-// Anneau de progression : vert, puis orange vers 80 %, rouge au-delà de 100 %
-const RING_COLOR = (r: number) => (r >= 1 ? '#EF4444' : r >= 0.8 ? '#F59E0B' : '#10B981');
-const Ring: React.FC<{ ratio: number }> = ({ ratio }) => {
-  const R = 34;
-  const C = 2 * Math.PI * R;
-  const shown = Math.min(1, Math.max(0, ratio));
-  return (
-    <div className="relative w-[84px] h-[84px] shrink-0">
-      <svg viewBox="0 0 84 84" className="w-full h-full -rotate-90">
-        <circle cx="42" cy="42" r={R} fill="none" strokeWidth="9" className="stroke-slate-100" />
-        <circle
-          cx="42"
-          cy="42"
-          r={R}
-          fill="none"
-          strokeWidth="9"
-          strokeLinecap="round"
-          stroke={RING_COLOR(ratio)}
-          strokeDasharray={C}
-          strokeDashoffset={C * (1 - shown)}
-          style={{ transition: 'stroke-dashoffset 0.8s cubic-bezier(0.22, 1, 0.36, 1)' }}
-        />
-      </svg>
-      <div className="absolute inset-0 flex flex-col items-center justify-center">
-        <span className="text-[17px] font-bold tabular-nums text-slate-900 leading-none">{Math.round(ratio * 100)}<span className="text-[11px]">%</span></span>
-        <span className="text-[10px] text-slate-400 mt-0.5">utilisé</span>
-      </div>
-    </div>
   );
 };
 
@@ -469,11 +419,12 @@ const BudgetDetail: React.FC<{
   onClose: () => void;
   onEdit: () => void;
   onDelete: () => void;
+  onArchive?: () => void;
   suggested?: boolean; // budget conseillé : se crée d'un toucher
   transactions?: Transaction[];
   onCreate?: () => void;
   onSelectTransaction: (tx: Transaction) => void;
-}> = ({ budget: b, cat, status: st, recurrings, categories, settings, month, suggested, transactions = [], onCreate, onClose, onEdit, onDelete, onSelectTransaction }) => {
+}> = ({ budget: b, cat, status: st, recurrings, categories, settings, month, suggested, transactions = [], onCreate, onClose, onEdit, onDelete, onArchive, onSelectTransaction }) => {
   const [confirm, setConfirm] = useState(false);
   const money = (v: number) => formatMoney(v, b.currency);
   // Déjà prévu dans À venir, d'ici la fin de la période (dépenses de cette catégorie, quelle que soit la devise)
@@ -531,6 +482,11 @@ const BudgetDetail: React.FC<{
           <button onClick={onEdit} className="flex-1 py-2.5 rounded-2xl bg-slate-100 hover:bg-slate-200 text-sm font-semibold flex items-center justify-center gap-1.5 cursor-pointer">
             <Pencil className="w-4 h-4" /> Modifier
           </button>
+          {onArchive && (
+            <button onClick={onArchive} className="flex-1 py-2.5 rounded-2xl bg-slate-100 hover:bg-slate-200 text-sm font-semibold flex items-center justify-center gap-1.5 cursor-pointer">
+              <Archive className="w-4 h-4" /> Archiver
+            </button>
+          )}
           <button onClick={() => setConfirm(true)} className="flex-1 py-2.5 rounded-2xl bg-slate-100 hover:bg-red-50 text-red-600 text-sm font-semibold flex items-center justify-center gap-1.5 cursor-pointer">
             <Trash2 className="w-4 h-4" /> Supprimer
           </button>
@@ -616,9 +572,25 @@ const BudgetSheet: React.FC<{
   const customOk = period !== 'custom' || (!!from && !!to && to >= from);
   const currency = budget?.currency ?? settings.mainCurrency;
   // Catégories principales de dépenses pas encore budgétées (+ celle du budget modifié)
-  const choices = categories.filter(
-    (c) => !c.parentId && (c.type === 'expense' || (c.type === 'debt' && c.direction === 'out')) && (!taken.includes(c.id) || c.id === budget?.categoryId)
-  );
+  const free = (c: Category) => !taken.includes(c.id) || c.id === budget?.categoryId;
+  const choices = categories.filter((c) => !c.parentId && (c.type === 'expense' || (c.type === 'debt' && c.direction === 'out')) && free(c));
+  // Ce qu'on dépense d'habitude dans chaque catégorie (moyenne des 3 dernières périodes) : affiché sur les cases, pour trier
+  const habits = useMemo(() => {
+    const m = new Map<string, number>();
+    if (panel !== 'category') return m;
+    for (const c of categories) {
+      if (c.type === 'income') continue;
+      m.set(c.id, pastSpending(c.id, transactions, categories, settings, period === 'custom' ? 'month' : period).average);
+    }
+    return m;
+  }, [panel, categories, transactions, settings, period]);
+  const byHabit = (a: Category, b: Category) => (habits.get(b.id) ?? 0) - (habits.get(a.id) ?? 0) || a.name.localeCompare(b.name, 'fr');
+  const mainChoices = choices.filter((c) => c.type === 'expense').sort(byHabit);
+  const debtChoices = choices.filter((c) => c.type === 'debt').sort(byHabit);
+  const childrenOf = (id: string) => categories.filter((c) => c.parentId === id && free(c)).sort(byHabit);
+  const [openParent, setOpenParent] = useState<string | null>(null); // catégorie dont on montre les sous-catégories
+  const parent = categories.find((c) => c.id === openParent);
+  const compact = (v: number) => new Intl.NumberFormat('fr-FR', { notation: 'compact', maximumFractionDigits: 1 }).format(v);
   const globalFree = !taken.includes(null) || budget?.categoryId === null;
   const cat = categories.find((c) => c.id === categoryId);
   const past = categoryId !== undefined ? pastSpending(categoryId, transactions, categories, settings, period, { from, to }) : null;
@@ -663,21 +635,31 @@ const BudgetSheet: React.FC<{
   const pick = (id: string | null) => {
     haptic();
     setCategoryId(id);
+    setOpenParent(null);
     setPicking(false);
   };
-  const tile = (id: string | null, label: string, icon: React.ReactNode) => (
+  // Une case : icône, nom, et ce qu'on y dépense d'habitude. Avec des sous-catégories : on les ouvre d'abord
+  const tile = (id: string | null, label: string, icon: React.ReactNode, opts: { subs?: number; habit?: number } = {}) => (
     <button
       key={id ?? 'all'}
-      onClick={() => pick(id)}
+      onClick={() => {
+        if (opts.subs && id) {
+          haptic();
+          setOpenParent(id);
+        } else pick(id);
+      }}
       className={`relative min-w-0 flex flex-col items-center justify-center gap-1 px-1 py-2 rounded-2xl cursor-pointer transition ${
         categoryId === id ? 'is-selected' : 'bg-slate-100 hover:bg-slate-200/70'
       }`}
     >
       {categoryId === id && <SelCheck />}
+      {/* Des sous-catégories : une petite flèche, on les ouvre en touchant */}
+      {!!opts.subs && <ChevronRight className="absolute top-1.5 right-1.5 w-3.5 h-3.5 text-slate-400" aria-label={`${opts.subs} sous-catégories`} />}
       {icon}
       <span className="w-full text-center text-[12px] font-bold text-slate-900 leading-tight line-clamp-2 break-words hyphens-auto" lang="fr">
         {label}
       </span>
+      {opts.habit ? <span className="text-[11px] font-semibold text-slate-400 tabular-nums leading-none">≈ {compact(opts.habit)}</span> : null}
     </button>
   );
   const suggestion = (label: string, v: number) =>
@@ -716,7 +698,8 @@ const BudgetSheet: React.FC<{
           <p className="mt-1.5 text-xs text-slate-500">{period === 'custom' ? (customOk && from ? `du ${rangeText(budgetRange({ period, from, to }))}` : 'sur la période choisie') : periodInfo.per}</p>
         </div>
 
-        {/* Pour quoi ? */}
+        {/* Pour quoi ? (pendant le choix, la grille suffit : le bouton revient une fois la catégorie choisie) */}
+        {!(picking && categoryId === undefined) && (
         <button
           onClick={() => !budget && setPicking((x) => !x)}
           disabled={!!budget}
@@ -728,11 +711,12 @@ const BudgetSheet: React.FC<{
           <span className="flex-1 min-w-0">
             <span className="block text-[11px] font-semibold text-slate-500">Pour quoi ?</span>
             <span className={`block text-sm font-bold truncate ${categoryId === undefined ? 'text-slate-400' : 'text-slate-900'}`}>
-              {categoryId === undefined ? 'Choisis une catégorie' : cat?.name ?? 'Toutes les dépenses'}
+              {categoryId === undefined ? 'Choisis une catégorie' : cat ? (cat.parentId ? `${categories.find((c) => c.id === cat.parentId)?.name ?? ''} › ${cat.name}` : cat.name) : 'Toutes les dépenses'}
             </span>
           </span>
           {!budget && <ChevronDown className={`w-4 h-4 shrink-0 text-slate-400 transition-transform ${picking ? 'rotate-180' : ''}`} />}
         </button>
+        )}
 
         <button
           onClick={() => {
@@ -817,13 +801,36 @@ const BudgetSheet: React.FC<{
               )}
             </div>
           ) : picking ? (
+            parent ? (
+              // Sous-catégories : toute la catégorie, ou une seule de ses sous-catégories
+              <div key={parent.id} className="animate-pick-in">
+                <button onClick={() => setOpenParent(null)} className="flex items-center gap-1.5 mb-2 text-[13px] font-semibold text-slate-600 cursor-pointer">
+                  <ChevronLeft className="w-4 h-4" /> {parent.name}
+                </button>
+                <div className="grid grid-cols-4 gap-1.5">
+                  {free(parent) && tile(parent.id, 'Tout', <IconBadge icon={parent.icon} image={parent.image} color={parent.color} size="sm" />, { habit: habits.get(parent.id) })}
+                  {childrenOf(parent.id).map((c) => tile(c.id, c.name, <IconBadge icon={c.icon} image={c.image} color={c.color ?? parent.color} size="sm" />, { habit: habits.get(c.id) }))}
+                </div>
+                <p className="text-[12px] text-slate-400 mt-2">« Tout » : toute la catégorie {parent.name}, sous-catégories comprises.</p>
+              </div>
+            ) : (
             <div className="animate-fade-in">
-              <p className="text-xs text-slate-500 mb-2">Les sous-catégories comptent dans leur catégorie.</p>
+              <h3 className="text-[15px] font-bold text-slate-900 mb-0.5">Pour quoi ?</h3>
+              <p className="text-xs text-slate-500 mb-2">≈ ce que tu y dépenses d'habitude {period === 'custom' ? 'par mois' : periodInfo.per}. Les plus grosses dépenses d'abord.</p>
               <div className="grid grid-cols-4 gap-1.5">
                 {globalFree && tile(null, 'Toutes les dépenses', <BudgetIcon size="sm" />)}
-                {choices.map((c) => tile(c.id, c.name, <IconBadge icon={c.icon} image={c.image} color={c.color} size="sm" />))}
+                {mainChoices.map((c) => tile(c.id, c.name, <IconBadge icon={c.icon} image={c.image} color={c.color} size="sm" />, { habit: habits.get(c.id), subs: childrenOf(c.id).length }))}
               </div>
+              {debtChoices.length > 0 && (
+                <>
+                  <h4 className="text-[12px] font-semibold uppercase tracking-wider text-slate-400 mt-4 mb-1.5 px-1">Dettes</h4>
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {debtChoices.map((c) => tile(c.id, c.name, <IconBadge icon={c.icon} image={c.image} color={c.color} size="sm" />, { habit: habits.get(c.id), subs: childrenOf(c.id).length }))}
+                  </div>
+                </>
+              )}
             </div>
+            )
           ) : (
             <>
               {past && (past.last > 0 || past.average > 0) ? (

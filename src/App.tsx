@@ -20,7 +20,7 @@ import { JoinRistourneSheet } from './components/JoinRistourne';
 import { clearPendingDebtInvite, clearPendingInvite, clearPendingRistourneInvite, takeDebtInviteFromUrl, takeInviteFromUrl, takeRistourneInviteFromUrl } from './lib/invite';
 import { JoinDebtSheet } from './components/JoinDebt';
 import { QrScanner, TypeCodeSheet } from './components/QrInvite';
-import { debtKindOf, DebtEntry, debtsSummary, dueLevel, samePerson } from './lib/debts';
+import { debtKindOf, DebtEntry, debtsSummary, dueLevel, samePerson, setDebtCategories } from './lib/debts';
 import { debtCategoryOf, debtMoneyOut, isLive, shareTotals } from './lib/debtShares';
 import type { DebtPreset } from './components/DebtsView';
 import { budgetPace, budgetStatus, periodOf } from './lib/budgets';
@@ -86,9 +86,11 @@ export default function App() {
   const [wallets, setWallets] = usePersistentState<Wallet[]>('ap.wallets', DEFAULT_WALLETS);
   const [transactions, setTransactions] = usePersistentState<Transaction[]>('ap.transactions', []);
   const [categories, setCategories] = usePersistentState<Category[]>('ap.categories', DEFAULT_CATEGORIES);
+  setDebtCategories(categories); // catégories Dette / Prêt créées par la personne : comptées dans Dettes et prêts
   const [storedSettings, setSettings] = usePersistentState<Settings>('ap.settings', DEFAULT_SETTINGS);
   const [activeWalletId, setActiveWalletId] = usePersistentState<string>('ap.activeWallet', 'all');
   const [budgets, setBudgets] = usePersistentState<Budget[]>('ap.budgets', []);
+  const liveBudgets = useMemo(() => budgets.filter((b) => !b.archived), [budgets]); // les budgets archivés ne comptent plus
   const [recurrings, setRecurrings] = usePersistentState<Recurring[]>('ap.recurrings', []);
   const [ristournes, setRistournes] = usePersistentState<Ristourne[]>('ap.ristournes', []);
   const [debtShares, setDebtShares] = usePersistentState<DebtShare[]>('ap.debtShares', []);
@@ -1033,7 +1035,7 @@ export default function App() {
   useEffect(() => {
     const now = new Date();
     const fresh: NotificationItem[] = [];
-    for (const b of budgets) {
+    for (const b of liveBudgets) {
       const cat = categories.find((c) => c.id === b.categoryId);
       if (b.categoryId && !cat) continue;
       const st = budgetStatus(b, transactions, categories, settings);
@@ -1066,7 +1068,7 @@ export default function App() {
   useEffect(() => {
     const now = new Date();
     const fresh: NotificationItem[] = [];
-    for (const b of budgets) {
+    for (const b of liveBudgets) {
       const cat = categories.find((c) => c.id === b.categoryId);
       if (b.categoryId && !cat) continue;
       const st = budgetStatus(b, transactions, categories, settings);
@@ -1443,7 +1445,8 @@ export default function App() {
     onAdjustBalance: handleAdjustBalance,
     onReorderWallets: handleReorderWallets,
     onRemoveDuplicates: handleRemoveDuplicates,
-    budgets,
+    budgets: liveBudgets,
+    allBudgets: budgets,
     recurrings: liveRecurrings,
     onAddRecurring: handleAddRecurring,
     onUpdateRecurring: handleUpdateRecurring,

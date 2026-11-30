@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ChevronLeft, ChevronDown, ChevronRight, Sun, Moon, SmartphoneIcon, Check, Palette, Bell, Lock, Coins, Database } from 'lucide-react';
+import { ChevronLeft, ChevronDown, ChevronRight, Sun, Moon, SmartphoneIcon, Check, Palette, Bell, Lock, Coins, Database, BookUser } from 'lucide-react';
 import { useNotifyState } from '../lib/notify';
 import { useLockConfig } from '../lib/lock';
 import { useCustomIcons } from '../lib/customIcons';
@@ -18,7 +18,10 @@ import { DisplaySettings } from './DisplaySettings';
 import { NotificationsSettings } from './NotificationsSettings';
 import { setAutoRates, useAutoRates } from '../lib/rates';
 import { LockSettings } from './AppLock';
-import { hapticsEnabled, setHapticsEnabled } from '../lib/haptics';
+import { UpcomingGroupsSettings } from './UpcomingGroupsSettings';
+import { ContactsSettings } from './ContactsSettings';
+import { useContacts } from '../lib/contacts';
+import { haptic, hapticsEnabled, hapticsSupport, setHapticsEnabled } from '../lib/haptics';
 import { ACCENTS, accentVars, setAccent, useAccent } from '../lib/accent';
 import { useIsDesktop } from '../hooks/useIsDesktop';
 import { InterfacePicker } from './InterfacePicker';
@@ -38,6 +41,7 @@ interface SettingsViewProps {
   onImport: (plan: ImportPlan, replace: boolean) => void;
   onRestore: (backup: Backup) => void;
   onRestoreTrash: (id: string) => void;
+  onEditDebts?: (updates: { id: string; changes: Partial<Transaction> }[], message: string) => void; // Contacts : renommer / regrouper une personne
   onChange: (s: Settings) => void;
   onBack: () => void;
 }
@@ -51,7 +55,7 @@ const Block: React.FC<{ title?: string; hint?: string; children: React.ReactNode
   </div>
 );
 
-type PanelId = 'appearance' | 'notifications' | 'lock' | 'currencies' | 'data';
+type PanelId = 'appearance' | 'notifications' | 'lock' | 'contacts' | 'currencies' | 'data';
 
 // Bouton qui déplie la liste de devises (évite deux longues listes à l'écran)
 const Collapsible: React.FC<{ label: string; children: (close: () => void) => React.ReactNode }> = ({ label, children }) => {
@@ -82,11 +86,13 @@ const THEMES: { id: ThemePref; label: string; Icon: typeof Sun }[] = [
   { id: 'dark', label: 'Sombre', Icon: Moon },
 ];
 
-export const SettingsView: React.FC<SettingsViewProps> = ({ settings, wallets, transactions, categories, budgets, ristournes, onImport, onRestore, onRestoreTrash, onChange, onBack }) => {
+export const SettingsView: React.FC<SettingsViewProps> = ({ settings, wallets, transactions, categories, budgets, ristournes, onImport, onRestore, onRestoreTrash, onEditDebts, onChange, onBack }) => {
   const trashCount = useTrash().length;
+  const contacts = useContacts(); // Paramètres › Contacts
   const desktop = useIsDesktop(); // ordinateur : pas de retour ni de titre en double, contenu sur plusieurs colonnes
   const [theme, setTheme] = useState(getThemePref);
   const [haptics, setHaptics] = useState(hapticsEnabled);
+  const [hapticTest, setHapticTest] = useState<string | null>(null); // ce que l'app voit de l'appareil, après « Essayer »
   const accent = useAccent();
   // Mode simple : les réglages techniques sont rangés sous « Réglages avancés »
   const prefs = useDisplayPrefs();
@@ -228,7 +234,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ settings, wallets, t
             {([
               ['Moins d\u2019animations', 'Les écrans s’ouvrent sans mouvement.', prefs.reduceMotion, (v: boolean) => setPrefs({ reduceMotion: v })],
               ['Masquer aussi les montants des opérations', 'Quand l’œil est fermé, la liste des opérations est masquée elle aussi.', prefs.hideAmounts, (v: boolean) => setPrefs({ hideAmounts: v })],
-              ['Retour haptique', 'Petite vibration au toucher (iPhone avec iOS 18 ou plus récent, Android).', haptics, (v: boolean) => { setHaptics(v); setHapticsEnabled(v); }],
+              ['Retour haptique', 'Petite vibration au toucher (Android, et iPhone quand Safari le permet).', haptics, (v: boolean) => { setHaptics(v); setHapticsEnabled(v); }],
             ] as const).map(([title, hint, checked, set]) => (
               <label key={title} className="flex items-center justify-between gap-3 px-1 py-3 cursor-pointer">
                 <span>
@@ -238,6 +244,22 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ settings, wallets, t
                 <input type="checkbox" role="switch" checked={checked} onChange={(e) => set(e.target.checked)} className="toggle shrink-0" />
               </label>
             ))}
+            {haptics && (
+              <div className="px-1 py-3 flex items-start justify-between gap-3">
+                <span className="text-xs text-slate-400 leading-snug">{hapticTest ?? 'Appuie sur « Essayer » pour sentir la vibration.'}</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    haptic('success');
+                    setHapticTest(hapticsSupport().text);
+                  }}
+                  className="shrink-0 h-9 px-4 rounded-full bg-slate-100 text-[13px] font-semibold text-slate-700 cursor-pointer"
+                >
+                  Essayer
+                </button>
+              </div>
+            )}
+            <UpcomingGroupsSettings />
           </div>
         </Block>
         <h3 className="text-[12px] font-semibold uppercase tracking-wider text-slate-400 px-4 mb-1.5">Accueil</h3>
@@ -255,6 +277,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ settings, wallets, t
         <NotificationsSettings />
       </Block>
     ),
+    contacts: <ContactsSettings transactions={transactions} onEditDebts={onEditDebts} />,
     lock: (
       <Block hint="Un code (et Face ID ou l'empreinte si ton téléphone le permet) pour ouvrir Wallo.">
         <LockSettings />
@@ -411,6 +434,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ settings, wallets, t
   const rows: { id: PanelId; title: string; value: string; Icon: typeof Sun; color: string; advanced?: boolean; alert?: boolean }[] = [
     { id: 'appearance', title: 'Apparence', value: `${themeName} · ${accent.name} · ${HOME_CARDS.length - prefs.homeHidden.length} cartes à l’accueil`, Icon: Palette, color: '#A855F7' },
     { id: 'notifications', title: 'Notifications', value: notify === 'on' ? 'Activées' : notify === 'denied' ? 'Bloquées' : notify === 'off' ? 'Coupées' : 'À activer', Icon: Bell, color: '#EF4444' },
+    { id: 'contacts', title: 'Contacts', value: contacts.length ? `${contacts.length} contact${contacts.length > 1 ? 's' : ''}` : 'À importer, pour « Avec qui ? »', Icon: BookUser, color: '#6366F1' },
     { id: 'lock', title: 'Verrouillage', value: lock ? 'Code activé' : 'Désactivé', Icon: Lock, color: '#10B981' },
     // Devises et taux : l'alerte reste visible (même en interface simple) tant qu'un taux manque
     { id: 'currencies', title: 'Devises et taux', value: `${settings.secondCurrency ? `${settings.mainCurrency} · ${settings.secondCurrency}` : settings.mainCurrency} · ${rateText}`, Icon: Coins, color: '#F59E0B', alert: needed.some((c) => !settings.rates[c]) },
@@ -418,7 +442,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ settings, wallets, t
   ];
   const visible = rows.filter((r) => showAll || !r.advanced);
   const groups: { title: string; ids: PanelId[] }[] = [
-    { title: 'Général', ids: ['appearance', 'notifications', 'lock'] },
+    { title: 'Général', ids: ['appearance', 'notifications', 'lock', 'contacts'] },
     { title: 'Argent et données', ids: ['currencies', 'data'] },
   ];
   const current = rows.find((r) => r.id === (desktop ? (panel ?? 'appearance') : panel));

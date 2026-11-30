@@ -1,12 +1,15 @@
 import React, { useMemo, useState } from 'react';
-import { ChevronLeft, List, CalendarDays, Plus, X, Repeat, Receipt, ArrowDownLeft, ArrowUpRight, Check, Trash2, ChevronRight, Pause, Play, Pencil, ChevronDown } from 'lucide-react';
+import { ChevronLeft, List, CalendarDays, Plus, X, Repeat, Receipt, ArrowDownLeft, ArrowUpRight, Check, Trash2, ChevronRight, Pause, Play, Pencil, ChevronDown, Clock, Archive } from 'lucide-react';
 import { Recurring, Settings, Transaction, Wallet } from '../types';
 import { Category } from '../data/categories';
 import { convertBetween, formatMoney } from '../lib/money';
 import { getPrefs } from '../lib/display';
 import { BILL_PRESETS, countUntil, daysBetween, dueLevel, frequencyText, nthDate, occurrencesBetween, parseDay, ymd } from '../lib/recurring';
 import { useIsDesktop } from '../hooks/useIsDesktop';
+import { groupOf, useUpcomingGroups, UpcomingGroup } from '../lib/upcomingGroups';
+import { GROUP_COLORS } from './UpcomingGroupsSettings';
 import { DateField } from './DatePicker';
+import { ArchiveButton, ArchiveSheet } from './ArchiveSheet';
 import { Group, NavRow, PickRow, SwitchRow } from './FormRows';
 import { AppIcon, IconBadge } from './AppIcon';
 import { askConfirm } from '../lib/confirm';
@@ -37,31 +40,28 @@ const DueRow: React.FC<{
   const late = r.nextDate < today;
   const value = parseFloat(amount.replace(/\s/g, '').replace(',', '.'));
   const isIn = r.direction === 'in';
-  const howMuch = r.amount ? ` de ${money(r.amount, r.currency)}` : '';
-  // La question, en clair
-  const question = r.bill
-    ? r.nextDate > today
-      ? `Facture ${r.title} à payer avant ${dayText(r.nextDate)}`
-      : late
-        ? `Facture ${r.title} en retard (depuis ${dayText(r.nextDate)})`
-        : `Facture ${r.title} à payer aujourd'hui`
-    : isIn
-      ? `${r.title}${howMuch}\u00a0: l'as-tu reçu\u00a0?`
-      : `${r.title}${howMuch}\u00a0: c'est payé\u00a0?`;
+  const days = daysBetween(r.nextDate, today); // jours de retard
+  // Ligne 2 : le montant en gras, puis la question (« 5,49 $ : C'est payé ? »)
+  const question = r.bill ? (r.nextDate > today ? 'À payer' : "À payer aujourd'hui") : isIn ? "L'as-tu reçu\u00a0?" : "C'est payé\u00a0?";
+  // Ligne 3 : quand
+  const when = r.bill && r.nextDate > today ? `Avant le ${dayText(r.nextDate)}` : `Prévu le ${dayText(r.nextDate)}`;
   const yes = isIn ? 'Oui, reçu' : "Oui, c'est payé";
   return (
-    <div className="py-3.5">
+    <div className="py-4">
       <div className="flex items-start gap-3">
-        <IconBadge icon={category?.icon ?? (r.bill ? 'Receipt' : 'Repeat')} image={category?.image} color={category?.color ?? '#64748B'} size="sm" />
+        <IconBadge icon={category?.icon ?? (r.bill ? 'Receipt' : 'Repeat')} image={category?.image} color={category?.color ?? '#64748B'} />
         <div className="flex-1 min-w-0">
-          <p className={`text-[14px] font-semibold leading-snug ${late && r.bill ? 'text-red-600' : 'text-slate-900'}`}>{question}</p>
-          {/* Quand : la date prévue, et le retard en rouge (« lun. 6 oct. · en retard de 20 jours ») */}
-          {!r.bill && (
-            <p className={`text-[12px] mt-0.5 ${late ? 'text-red-600 font-semibold' : 'text-slate-500'}`}>
-              Prévu le {dayText(r.nextDate)} · {whenText(r.nextDate, today).toLowerCase()}
-            </p>
-          )}
-          {r.bill && r.amount && <p className="text-[12px] text-slate-500 mt-0.5">Montant habituel : {money(r.amount, r.currency)}</p>}
+          <p className="text-[15px] font-bold text-slate-900 leading-snug truncate">{r.bill ? `Facture ${r.title}` : r.title}</p>
+          <p className="text-[15px] text-slate-700 leading-snug">
+            {r.amount ? (
+              <>
+                <span className="font-bold text-slate-900 tabular-nums">{money(r.amount, r.currency)}</span>
+                {r.bill ? ` (habituel) : ${question.toLowerCase()}` : `\u00a0: ${question}`}
+              </>
+            ) : (
+              question
+            )}
+          </p>
         </div>
         {onEdit && (
           <button
@@ -73,6 +73,18 @@ const DueRow: React.FC<{
           </button>
         )}
       </div>
+      {/* Quand : la date prévue, et le retard dans une pastille (passe à la ligne si la place manque) */}
+      <div className="mt-2.5 pt-2.5 border-t border-slate-100 flex flex-wrap items-center gap-x-2 gap-y-1.5">
+        <span className="text-[13px] text-slate-500">
+          {when}
+          {!late && ` · ${whenText(r.nextDate, today).toLowerCase()}`}
+        </span>
+        {late && (
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-500/10 text-red-600 text-[12px] font-semibold whitespace-nowrap">
+            <Clock className="w-3 h-3 stroke-[2.6]" /> En retard de {days} jour{days > 1 ? 's' : ''}
+          </span>
+        )}
+      </div>
       {other && (
         <input
           inputMode="decimal"
@@ -82,20 +94,20 @@ const DueRow: React.FC<{
           className="mt-3 w-full h-11 px-4 rounded-xl bg-slate-100 text-sm font-semibold tabular-nums outline-none focus:ring-2 focus:ring-accent animate-fade-in"
         />
       )}
-      <div className="mt-3 flex gap-2">
+      <div className="mt-3.5 flex gap-2">
         <button
           disabled={other && !(value > 0)}
           onClick={() => onConfirm(r, other ? value : undefined)}
-          className="flex-1 h-10 rounded-xl bg-accent hover:bg-accent-hover disabled:opacity-40 text-[13px] font-bold flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.98] transition"
+          className="flex-1 h-11 rounded-xl bg-accent hover:bg-accent-hover disabled:opacity-40 text-[13px] font-bold flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.98] transition"
         >
           <Check className="w-4 h-4 stroke-[2.6]" /> {yes}
         </button>
-        <button onClick={() => onSkip(r)} className="flex-1 h-10 rounded-xl bg-slate-100 text-[13px] font-semibold text-slate-700 cursor-pointer">
+        <button onClick={() => onSkip(r)} className="flex-1 h-11 rounded-xl bg-slate-100 text-[13px] font-semibold text-slate-700 cursor-pointer">
           {skipText(r)}
         </button>
       </div>
       {r.amount && !other && (
-        <button onClick={() => setOther(true)} className="mt-2 text-[12px] font-semibold text-slate-500 underline underline-offset-2 cursor-pointer">
+        <button onClick={() => setOther(true)} className="mt-2.5 text-[12px] font-semibold text-slate-500 underline underline-offset-2 cursor-pointer">
           Le montant était différent ?
         </button>
       )}
@@ -116,7 +128,37 @@ export const UpcomingView: React.FC<{
   onConfirm: (r: Recurring, amount?: number) => void;
   onSkip: (r: Recurring) => void;
   onBack: () => void;
-}> = ({ recurrings, transactions, wallets, categories, settings, onAdd, onUpdate, onDelete, onConfirm, onSkip, onBack }) => {
+}> = ({ recurrings: allRecurrings, transactions, wallets, categories, settings, onAdd, onUpdate, onDelete, onConfirm, onSkip, onBack }) => {
+  // Groupes (facultatif, Paramètres › Apparence) : « Tout » ou un seul groupe, retenu sur cet appareil
+  const groups = useUpcomingGroups();
+  const [groupSel, setGroupSel] = useState<string>(() => {
+    try {
+      return localStorage.getItem('ap.upcomingGroup') ?? 'all';
+    } catch {
+      return 'all';
+    }
+  });
+  const pickGroup = (id: string) => {
+    setGroupSel(id);
+    try {
+      localStorage.setItem('ap.upcomingGroup', id);
+    } catch {
+      // gardé pour cette visite
+    }
+  };
+  const activeGroup = groups && groups.some((g) => g.id === groupSel) ? groupSel : null; // null = tout
+  // (les archivées sont à part, tout en bas)
+  const recurrings = useMemo(
+    () => allRecurrings.filter((r) => !r.archived && (!groups || !activeGroup || groupOf(r, groups) === activeGroup)),
+    [allRecurrings, groups, activeGroup]
+  );
+  const archivedRecs = allRecurrings.filter((r) => r.archived);
+  const [showArchived, setShowArchived] = useState(false);
+  const setArchived = (r: Recurring, on: boolean) => {
+    const ended = !!r.until && r.nextDate > r.until; // tous les paiements faits : reste terminée
+    onUpdate(r.id, on ? { archived: true, active: false } : { archived: false, active: !ended });
+  };
+
   // Le même montant dans l'autre devise (« ≈ 17,40 $US ») : devise principale -> 2e devise des Paramètres,
   // autre devise -> devise principale. null si pas d'autre devise ou pas de taux.
   const other = (v: number, from: string): string | null => {
@@ -135,7 +177,7 @@ export const UpcomingView: React.FC<{
   const pending = pendingRecurrings(recurrings, today);
   const catOf = (id?: string) => categories.find((c) => c.id === id);
   // Dépenses qui reviennent chaque mois sans être notées ici : on te les montre pour que tu décides
-  const subs = useMemo(() => findSubscriptions(transactions, settings, categories, recurrings), [transactions, settings, categories, recurrings]);
+  const subs = useMemo(() => findSubscriptions(transactions, settings, categories, allRecurrings), [transactions, settings, categories, allRecurrings]);
   const newSubs = subs.filter((x) => !x.known).length;
   // Prochaine date : jamais dans le passé (on avance de mois en mois)
   const nextOf = (x: Subscription) => {
@@ -222,7 +264,11 @@ export const UpcomingView: React.FC<{
           <span className="text-[10px] font-bold uppercase tracking-wide mt-1 opacity-80">{d.toLocaleDateString('fr-FR', { month: 'short' }).replace('.', '')}</span>
         </span>
         <span className="flex-1 min-w-0">
-          <span className="block text-[15px] font-semibold text-slate-900 truncate">{r.title}</span>
+          <span className="flex items-center gap-1.5 min-w-0">
+            {/* « Tout » : un point de la couleur du groupe */}
+            {groups && !activeGroup && <span className="w-2 h-2 rounded-full shrink-0" style={{ background: GROUP_COLORS[Math.max(0, groups.findIndex((g) => g.id === groupOf(r, groups))) % GROUP_COLORS.length] }} />}
+            <span className="text-[15px] font-semibold text-slate-900 truncate">{r.title}</span>
+          </span>
           <span className="flex items-center gap-1.5 text-[12px] text-slate-500 mt-0.5 min-w-0">
             {near && !ended && <span className="shrink-0 px-1.5 py-0.5 rounded-md bg-amber-500/15 text-amber-600 font-bold">{near}</span>}
             {lastOne && <span className="shrink-0 px-1.5 py-0.5 rounded-md bg-slate-500/15 text-slate-500 font-bold">Dernier</span>}
@@ -240,28 +286,52 @@ export const UpcomingView: React.FC<{
     );
   };
 
-  const summaryP = (
-  <p className="text-[14px] text-slate-600 mb-5 px-1">
-    {month.out === 0 && month.in === 0 ? (
-      month.unknown ? (
-        "D'ici la fin du mois : seulement des factures dont tu tapes le montant au moment de payer."
-      ) : (
-        "Plus rien de prévu d'ici la fin du mois."
-      )
+  // D'ici la fin du mois : une petite carte, le montant en grand (et le même dans l'autre devise en dessous)
+  const monthEnd = (() => {
+    const n = new Date();
+    return new Date(n.getFullYear(), n.getMonth() + 1, 0).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
+  })();
+  const stat = (label: string, v: number, tone: string) => (
+    <div className="flex-1 min-w-0 px-4 py-3.5">
+      <p className="text-[12px] font-medium text-slate-500 truncate">{label}</p>
+      <p className={`text-[22px] font-bold tabular-nums leading-tight mt-0.5 truncate ${tone}`}>{money(v, settings.mainCurrency)}</p>
+      {other(v, settings.mainCurrency) && <p className="text-[12px] text-slate-400 tabular-nums truncate">{other(v, settings.mainCurrency)}</p>}
+    </div>
+  );
+  const summaryP =
+    month.out === 0 && month.in === 0 ? (
+      <p className="text-[14px] text-slate-500 mb-5 px-1">
+        {month.unknown ? "D'ici la fin du mois : seulement des factures au montant à taper le moment venu." : "Plus rien de prévu d'ici la fin du mois."}
+      </p>
     ) : (
-      <>
-        D'ici la fin du mois, il reste <b className="text-slate-900 tabular-nums whitespace-nowrap">{money(month.out, settings.mainCurrency)}</b>
-        {other(month.out, settings.mainCurrency) && <span className="tabular-nums whitespace-nowrap"> ({other(month.out, settings.mainCurrency)})</span>} à payer
-        {month.in > 0 && (
-          <>
-            {' '}et <b className="text-emerald-600 tabular-nums whitespace-nowrap">{money(month.in, settings.mainCurrency)}</b>
-            {other(month.in, settings.mainCurrency) && <span className="tabular-nums whitespace-nowrap"> ({other(month.in, settings.mainCurrency)})</span>} à recevoir
-          </>
-        )}
-        {month.unknown && ', sans compter les factures au montant qui change'}.
-      </>
-    )}
-  </p>
+      <div className="mb-5">
+        <div className="bg-white rounded-3xl border border-slate-100 flex divide-x divide-slate-100">
+          {(month.out > 0 || month.in === 0) && stat(`À payer d'ici le ${monthEnd}`, month.out, 'text-slate-900')}
+          {month.in > 0 && stat('À recevoir', month.in, 'text-emerald-600')}
+        </div>
+        {month.unknown && <p className="text-[12px] text-slate-400 mt-1.5 px-4">Sans les factures au montant qui change.</p>}
+      </div>
+    );
+  // Groupes : « Tout » puis chaque groupe (seulement si activés dans Paramètres)
+  const groupsEl = groups && (
+    <div className="flex gap-1.5 mb-4 overflow-x-auto no-scrollbar -mx-1 px-1">
+      {[{ id: 'all', name: 'Tout' } as UpcomingGroup, ...groups].map((g) => {
+        const on = (activeGroup ?? 'all') === g.id;
+        const i = groups.findIndex((x) => x.id === g.id);
+        return (
+          <button
+            key={g.id}
+            type="button"
+            onClick={() => pickGroup(g.id)}
+            aria-pressed={on}
+            className={`shrink-0 h-9 px-3.5 rounded-full flex items-center gap-2 text-[13px] font-semibold cursor-pointer transition ${on ? 'is-selected text-slate-900' : 'bg-white text-slate-600'}`}
+          >
+            {i >= 0 && <span className="w-2 h-2 rounded-full" style={{ background: GROUP_COLORS[i % GROUP_COLORS.length] }} />}
+            {g.name}
+          </button>
+        );
+      })}
+    </div>
   );
   const tabsEl = (
   <div role="tablist" className="flex gap-1 p-1 rounded-full bg-slate-200/60 mb-5">
@@ -320,7 +390,7 @@ export const UpcomingView: React.FC<{
         </div>
       );
     })}
-    {months.length > 0 && <p className="text-[12px] text-slate-400 -mt-2 mb-5 px-1">Touche une ligne pour la modifier, la mettre en pause ou la supprimer.</p>}
+    {months.length > 0 && <p className="text-[12px] text-slate-400 -mt-2 mb-5 px-1">Touche une ligne pour la modifier, la mettre en pause, l'archiver ou la supprimer.</p>}
 
     {paused.length > 0 && (
       <div className="mb-5 opacity-60">
@@ -328,12 +398,14 @@ export const UpcomingView: React.FC<{
         <div className="bg-white rounded-3xl border border-slate-100 overflow-hidden divide-y divide-slate-100">{paused.map((r) => row(r))}</div>
       </div>
     )}
+
+
       </>
     )}
     </>
   );
   const subsEl = transactions.length > 0 && (
-    <button onClick={() => setShowSubs(true)} className={`w-full flex items-center gap-3 px-4 py-3.5 ${desktop && recurrings.length > 0 ? '' : 'mb-5'} bg-white rounded-3xl border border-slate-100 text-left cursor-pointer hover:bg-slate-50 active:bg-slate-100 transition-colors`}>
+    <button onClick={() => setShowSubs(true)} className={`w-full flex items-center gap-3 px-4 py-3.5 ${desktop && allRecurrings.length > 0 ? '' : 'mb-5'} bg-white rounded-3xl border border-slate-100 text-left cursor-pointer hover:bg-slate-50 active:bg-slate-100 transition-colors`}>
       <span className="w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 bg-teal-500/10 text-teal-600">
         <Repeat className="w-5 h-5" />
       </span>
@@ -351,7 +423,7 @@ export const UpcomingView: React.FC<{
     </button>
   );
   // Ordinateur : le contenu à gauche, et à droite (qui reste visible en défilant) le bouton, le résumé du mois et les abonnements repérés
-  const wide = desktop && recurrings.length > 0;
+  const wide = desktop && allRecurrings.length > 0;
   const summaryCard = (
     <div className="bg-white rounded-3xl border border-slate-100 p-5">
       <div className="text-[12px] font-bold text-slate-400 tracking-wider uppercase mb-3">D'ici la fin du mois</div>
@@ -385,7 +457,8 @@ export const UpcomingView: React.FC<{
           <ChevronLeft className="w-5 h-5" />
         </button>
         <h1 className="flex-1 text-xl font-bold text-slate-900">À venir</h1>
-        {recurrings.length > 0 && (
+        <ArchiveButton count={archivedRecs.length} onClick={() => setShowArchived(true)} />
+        {allRecurrings.length > 0 && (
           <button onClick={() => setEditing('new')} className="flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-accent text-xs font-bold cursor-pointer">
             <Plus className="w-3.5 h-3.5" /> Ajouter
           </button>
@@ -393,7 +466,7 @@ export const UpcomingView: React.FC<{
       </div>
       )}
 
-      {recurrings.length === 0 ? (
+      {allRecurrings.length === 0 ? (
         <div className="bg-white rounded-3xl border border-slate-100 px-6 py-8 text-center mb-4">
           <div className="w-14 h-14 mx-auto rounded-2xl bg-slate-100 flex items-center justify-center mb-3">
             <Repeat className="w-7 h-7 text-slate-700" />
@@ -414,6 +487,7 @@ export const UpcomingView: React.FC<{
       ) : wide ? (
         <div className="grid grid-cols-[minmax(0,1fr)_320px] gap-8 items-start">
           <div>
+            {groupsEl}
             {tabsEl}
             {contentEl}
           </div>
@@ -421,12 +495,18 @@ export const UpcomingView: React.FC<{
             <button onClick={() => setEditing('new')} className="w-full h-12 rounded-2xl bg-accent hover:bg-accent-hover text-[15px] font-bold flex items-center justify-center gap-2 cursor-pointer active:scale-[0.98] transition">
               <Plus className="w-4 h-4" /> Ajouter
             </button>
+            {archivedRecs.length > 0 && (
+              <button onClick={() => setShowArchived(true)} className="w-full h-11 rounded-2xl bg-white border border-slate-100 text-[14px] font-semibold text-slate-700 flex items-center justify-center gap-2 cursor-pointer">
+                <Archive className="w-4 h-4" /> Archives · {archivedRecs.length}
+              </button>
+            )}
             {summaryCard}
             {subsEl}
           </aside>
         </div>
       ) : (
         <>
+          {groupsEl}
           {summaryP}
           {tabsEl}
           {contentEl}
@@ -450,7 +530,7 @@ export const UpcomingView: React.FC<{
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <SubsTool txs={transactions} settings={settings} categories={categories} recurrings={recurrings} onAdd={(x) => { setShowSubs(false); setFromSub(x); }} />
+            <SubsTool txs={transactions} settings={settings} categories={categories} recurrings={allRecurrings} onAdd={(x) => { setShowSubs(false); setFromSub(x); }} />
             {newSubs > 1 && (
               <button
                 onClick={() => {
@@ -474,6 +554,7 @@ export const UpcomingView: React.FC<{
           wallets={wallets.filter((w) => !w.archived && (w.kind ?? 'basic') !== 'goal')}
           categories={categories}
           defaultCurrency={settings.mainCurrency}
+          defaultGroup={activeGroup}
           onClose={() => setFromSub(null)}
           onSave={(data) => {
             onAdd(data);
@@ -482,6 +563,19 @@ export const UpcomingView: React.FC<{
         />
       )}
 
+      {showArchived && (
+        <ArchiveSheet
+          title="Archivées"
+          hint="Une opération archivée ne compte plus et ne te rappelle plus rien."
+          items={archivedRecs.map((r) => ({ id: r.id, title: r.title, subtitle: `${r.amount ? money(r.amount, r.currency) : 'Montant variable'} · ${r.bill ? 'Facture' : frequencyText(r)}` }))}
+          onRestore={(id) => {
+            const r = archivedRecs.find((x) => x.id === id);
+            if (r) setArchived(r, false);
+            if (archivedRecs.length <= 1) setShowArchived(false);
+          }}
+          onClose={() => setShowArchived(false)}
+        />
+      )}
       {editing && (
         <RecurringSheet
           initial={typeof editing === 'object' ? editing : null}
@@ -489,6 +583,7 @@ export const UpcomingView: React.FC<{
           wallets={wallets.filter((w) => !w.archived && (w.kind ?? 'basic') !== 'goal')}
           categories={categories}
           defaultCurrency={settings.mainCurrency}
+          defaultGroup={activeGroup}
           onClose={() => setEditing(null)}
           onSave={(data) => {
             if (typeof editing === 'object') onUpdate(editing.id, data);
@@ -496,6 +591,7 @@ export const UpcomingView: React.FC<{
             setEditing(null);
           }}
           onToggle={typeof editing === 'object' ? () => { onUpdate(editing.id, { active: !editing.active }); setEditing(null); } : undefined}
+          onArchive={typeof editing === 'object' ? () => { setArchived(editing, true); setEditing(null); } : undefined}
           onDelete={
             typeof editing === 'object'
               ? async () => {
@@ -527,7 +623,9 @@ const RecurringSheet: React.FC<{
   onSave: (r: Omit<Recurring, 'id' | 'createdAt' | 'active'>) => void;
   onToggle?: () => void;
   onDelete?: () => void;
-}> = ({ initial, prefill, bill, wallets, categories, defaultCurrency, onClose, onSave, onToggle, onDelete }) => {
+  onArchive?: () => void;
+  defaultGroup?: string | null; // groupe choisi en haut d'À venir (nouvelle opération)
+}> = ({ initial, prefill, bill, wallets, categories, defaultCurrency, onClose, onSave, onToggle, onDelete, onArchive, defaultGroup }) => {
   const seed = initial ?? prefill;
   const [kind, setKind] = useState<Kind>(initial ? (initial.bill ? 'bill' : initial.direction) : bill ? 'bill' : 'out');
   const [title, setTitle] = useState(seed?.title ?? '');
@@ -545,6 +643,9 @@ const RecurringSheet: React.FC<{
   const [cancel, setCancel] = useState(!!seed?.cancelBy);
   const [cancelBy, setCancelBy] = useState(seed?.cancelBy || '');
   const [note, setNote] = useState(seed?.note ?? '');
+  // Groupe (seulement si les groupes sont activés dans Paramètres)
+  const groups = useUpcomingGroups();
+  const [group, setGroup] = useState<string | undefined>(() => (groups ? (initial ? groupOf(initial, groups) : defaultGroup ?? groups[0].id) : initial?.group));
   // Fin (facultatif) : jamais, après N fois, ou à une date
   const [endMode, setEndMode] = useState<'never' | 'times' | 'date'>(seed?.until ? 'date' : 'never');
   const [endTimes, setEndTimes] = useState('6');
@@ -801,6 +902,25 @@ const RecurringSheet: React.FC<{
             />
           </Group>
 
+          {groups && (
+            <Group title="Groupe">
+              <div className="p-1.5 flex flex-wrap gap-1.5">
+                {groups.map((g, i) => (
+                  <button
+                    key={g.id}
+                    type="button"
+                    onClick={() => setGroup(g.id)}
+                    aria-pressed={group === g.id}
+                    className={`h-10 px-3.5 rounded-xl flex items-center gap-2 text-[14px] font-semibold cursor-pointer transition ${group === g.id ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'}`}
+                  >
+                    <span className="w-2 h-2 rounded-full" style={{ background: GROUP_COLORS[i % GROUP_COLORS.length] }} />
+                    {g.name}
+                  </button>
+                ))}
+              </div>
+            </Group>
+          )}
+
           <Group title="Note">
             <textarea
               value={note}
@@ -906,6 +1026,11 @@ const RecurringSheet: React.FC<{
                   {initial.active ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />} {initial.active ? 'Mettre en pause' : 'Reprendre'}
                 </button>
               )}
+              {onArchive && (
+                <button onClick={onArchive} className="w-full flex items-center gap-3 px-4 min-h-[48px] text-left text-[15px] text-blue-600 cursor-pointer active:bg-slate-200/60">
+                  <Archive className="w-4 h-4" /> Archiver
+                </button>
+              )}
               {onDelete && (
                 <button onClick={onDelete} className="w-full flex items-center gap-3 px-4 min-h-[48px] text-left text-[15px] text-red-600 cursor-pointer active:bg-slate-200/60">
                   <Trash2 className="w-4 h-4" /> Supprimer
@@ -936,6 +1061,7 @@ const RecurringSheet: React.FC<{
                 cancelBy: kind !== 'bill' && direction === 'out' && cancel && cancelBy ? cancelBy : initial?.cancelBy ? '' : undefined,
                 note: note.trim() ? note.trim() : initial?.note ? '' : undefined,
                 until: untilValue ?? (initial?.until ? '' : undefined),
+                group: groups ? group : initial?.group, // groupes désactivés : on garde celui qu'il avait
                 nextDate,
                 // Chaque mois / année : on retient le jour choisi (un 31 reste un 31 après février)
                 anchorDay: frequency === 'month' || frequency === 'year' ? Number(nextDate.slice(8, 10)) : undefined,

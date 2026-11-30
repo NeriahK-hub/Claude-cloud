@@ -1,14 +1,15 @@
 # État du projet Wallo
 
-Dernière mise à jour : 26 octobre 2026.
+Dernière mise à jour : 30 novembre 2026.
 
 ## Version en ligne
 
 | Où | Version |
 |---|---|
-| Mac (`/Users/neriah/Neriah/APPS PROJECT/Wallo`, branche `main`) | 1.0.0 · `a913867` |
-| GitHub (`main`) | 1.0.0 · `a913867` |
-| En ligne (https://wallo-b13b0.web.app) | 1.0.0 · `a913867` |
+| GitHub (`main`) | 1.3.0 une fois la pull request fusionnée |
+| En ligne (https://wallo-b13b0.web.app) | à vérifier en bas de Paramètres après `npm run deploy` |
+
+1.3.0 : carte « C'est payé ? », résumé du mois en carte, groupes d'À venir, contacts (import .vcf, renommer / regrouper), dettes avec catégories personnelles et mouvements en attente visibles, choix des budgets (dépense habituelle, sous-catégories), archiver / désarchiver (portefeuilles, objectifs, À venir, budgets), retour haptique (bouton « Essayer »).
 
 La version qui tourne est affichée en bas de **Paramètres** : numéro, date du build et commit. Un « + » après le commit veut dire que l'app a été construite avec des modifications non commitées.
 
@@ -30,7 +31,7 @@ npm run deploy
 ## Supabase : migrations
 
 - Tout est installé jusqu'à `20261029000000_debt_refuse.sql`, ainsi que la tâche `wallo-debt-follow-up` (étape 8 de `supabase/push_cron.sql`).
-- **À installer avant de publier la 1.1.0** : `20261030000000_wallet_cards.sql` (cartes bancaires). Sans elle, enregistrer une carte bloque la synchro du portefeuille.
+- **À installer avant de publier la 1.3.0**, dans l'ordre : `20261030000000_wallet_cards.sql` (cartes bancaires), `20261031000000_recurring_group.sql` (À venir : groupes) et `20261101000000_archive.sql` (archiver budgets et À venir). Sans elles, enregistrer une carte bloque la synchro du portefeuille, ranger une opération dans un groupe ou archiver bloque la synchro des opérations qui reviennent et des budgets.
 - L'ancienne version des relances venue du Mac (`20261019000000_debt_followup.sql`, branche `travail-local-mac`) avait été installée. Elle a été défaite le 26 octobre : colonnes `asked_at` et `nudged_at`, fonctions `nudge_debt_move`, `push_debt_pending_reminders` et `debt_auto_confirm_days`, tâche `wallo-debt-pending`. Ne pas la relancer.
 - Il reste une fonction inutilisée, sans effet : `push_debt_move_label`.
 - `push_cron.sql` ne se lance pas en entier une deuxième fois, car le coffre (Vault) existe déjà. Lancer seulement la nouvelle ligne.

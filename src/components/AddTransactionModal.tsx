@@ -7,6 +7,8 @@ import { isShared, MemberChips, ME_ID } from './Members';
 import { useDisplayPrefs } from '../lib/display';
 import { IconBadge } from './AppIcon';
 import { Settings, Wallet } from '../types';
+import { debtKindOf } from '../lib/debts';
+import { PersonField } from './PersonField';
 import { CURRENCIES } from '../data/currencies';
 import { convertBetween, formatMoney } from '../lib/money';
 import { haptic } from '../lib/haptics';
@@ -302,7 +304,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
   const rateMissing = !!wallet && converted === null;
   const canSave = value > 0 && !!selected && !!wallet && !rateMissing;
   // Intérêts : seulement quand on prête ou qu'on emprunte (pas pour un remboursement)
-  const withInterest = mode === 'debt' && (selected?.id === 'loan-given' || selected?.id === 'debt-taken');
+  const withInterest = mode === 'debt' && debtKindOf(selected?.id)?.kind === 'more';
   const interest = withInterest ? interestAmount(interestText, interestPct, value) : 0;
 
   // Fermer sans enregistrer : on garde un brouillon si quelque chose était tapé
@@ -735,23 +737,14 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
               {mode === 'debt' ? (
                 <>
                   {/* Dette / Prêt : avec qui (suggestions = noms déjà utilisés) */}
-                  <div className="flex gap-2 mb-2">
-                    <input
-                      value={person}
-                      onChange={(e) => setPerson(e.target.value)}
-                      onKeyDown={(e) => e.key === 'Enter' && save()}
-                      list="wallo-people"
-                      placeholder="Avec qui ? (ex. Kemy)"
-                      className="min-w-0 flex-1 px-4 py-2 rounded-2xl bg-slate-100 text-sm outline-none focus:ring-2 focus:ring-accent"
-                    />
-                    <input
-                      value={note}
-                      onChange={(e) => setNote(e.target.value)}
-                      onKeyDown={(e) => e.key === 'Enter' && save()}
-                      placeholder="Note (facultatif)"
-                      className="min-w-0 flex-1 px-4 py-2 rounded-2xl bg-slate-100 text-sm outline-none focus:ring-2 focus:ring-accent"
-                    />
-                  </div>
+                  <PersonField value={person} onChange={setPerson} people={people} placeholder="Avec qui ? (ex. Kemy)" onEnter={save} className="mb-2" />
+                  <input
+                    value={note}
+                    onChange={(e) => setNote(e.target.value)}
+                    onKeyDown={(e) => e.key === 'Enter' && save()}
+                    placeholder="Note (facultatif)"
+                    className="w-full mb-2 px-4 py-2 rounded-2xl bg-slate-100 text-sm outline-none focus:ring-2 focus:ring-accent"
+                  />
                   {withInterest && (
                     <div className="flex gap-2 mb-2 items-center">
                       <input
@@ -785,18 +778,13 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                     <DateField
                       value={dueDay}
                       onChange={setDueDay}
-                      placeholder={selected?.id === 'loan-given' ? 'À me rembourser le… (facultatif)' : 'À rembourser le… (facultatif)'}
+                      placeholder={debtKindOf(selected?.id)?.side === 'receivable' ? 'À me rembourser le… (facultatif)' : 'À rembourser le… (facultatif)'}
                       min={localDay(new Date())}
                       shortcuts="future"
                       label="Date de remboursement"
                       className="mb-2"
                     />
                   )}
-                  <datalist id="wallo-people">
-                    {people.map((n) => (
-                      <option key={n} value={n} />
-                    ))}
-                  </datalist>
                 </>
               ) : (
                 <div className="flex gap-2 mb-2">

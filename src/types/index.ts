@@ -114,6 +114,8 @@ export interface Recurring {
   every?: number; // semaine / mois / année : tous les N (absent = 1 : « toutes les 2 semaines », « tous les 3 mois »)
   until?: string; // dernier paiement (AAAA-MM-JJ, inclus) : ensuite c'est fini ; absent = sans fin ; '' = fin retirée
   note?: string; // mémo libre (« code client », « résilier avant… ») ; '' = retiré
+  archived?: boolean; // archivée : rangée à part dans À venir (et en pause)
+  group?: string; // groupe d'À venir (Paramètres › Apparence › « Groupes dans À venir ») ; absent = le premier ; '' = retiré
   nextDate: string; // AAAA-MM-JJ : prochaine fois (facture : date limite)
   anchorDay?: number; // chaque mois / année : le jour voulu (31 -> 28 février puis de nouveau 31 mars)
   mode: 'ask' | 'auto'; // me demander / créer toute seule
@@ -203,6 +205,7 @@ export interface Budget {
   period?: BudgetPeriod; // absent = 'month' (budgets d'avant)
   from?: string; // personnalisé : AAAA-MM-JJ (inclus)
   to?: string; // personnalisé : AAAA-MM-JJ (inclus)
+  archived?: boolean; // archivé : gardé à part, ne compte plus (ni alertes, ni accueil)
 }
 
 export interface NotificationItem {

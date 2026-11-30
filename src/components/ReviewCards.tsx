@@ -173,8 +173,12 @@ const Countdown: React.FC<{ days: number; year: number }> = ({ days, year }) => 
   return (
     <div className="relative overflow-hidden rounded-3xl p-5 flex items-center gap-4" style={{ background: '#050807' }}>
       <WrapBg year={year} />
-      <span className="relative font-black leading-none tabular-nums wrap-count" style={{ fontSize: 72, color: t.hi, textShadow: `0 0 30px ${t.a}AA, 0 0 80px ${t.b}66` }}>
-        {days}
+      {/* Le chiffre et son halo : un dégradé qui respire (pas de filtre : Safari sur iPhone en faisait un rectangle sombre) */}
+      <span className="relative shrink-0 flex items-center justify-center">
+        <span aria-hidden className="wrap-glow absolute -inset-6 rounded-full pointer-events-none" style={{ background: `radial-gradient(circle, ${t.a}66 0%, ${t.b}22 45%, transparent 70%)` }} />
+        <span className="relative font-black leading-none tabular-nums" style={{ fontSize: 72, color: t.hi, textShadow: `0 0 24px ${t.a}88` }}>
+          {days}
+        </span>
       </span>
       <span className="relative min-w-0">
         <span className="block text-[13px] font-bold uppercase tracking-wider" style={{ color: t.hi }}>
