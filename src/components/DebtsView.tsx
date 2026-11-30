@@ -6,6 +6,7 @@ import type { Cloud } from '../lib/sync/useCloud';
 import { DebtActions, DebtSummary, InterestSheet, SharedDebtDetail } from './SharedDebt';
 import { convertBetween, formatMoney, toMain } from '../lib/money';
 import { PersonField } from './PersonField';
+import { personColor } from '../lib/contacts';
 import { DEBT_CATEGORY, debtKey, debtKindOf, debtsSummary, DebtEntry, DebtSide, dueLevel, NO_NAME, samePerson } from '../lib/debts';
 import { DateField, formatDay, localDay } from './DatePicker';
 import { MemberAvatar } from './Members';
@@ -54,8 +55,7 @@ interface DebtsViewProps {
   onRemoveInterest?: (txId: string) => void; // retirer les intérêts notés sur un prêt
 }
 
-const COLORS = ['#F97316', '#3B82F6', '#EC4899', '#14B8A6', '#8B5CF6', '#EAB308', '#EF4444', '#0EA5E9'];
-const colorOf = (name: string) => COLORS[[...name].reduce((s, c) => s + c.charCodeAt(0), 0) % COLORS.length];
+const colorOf = personColor;
 const day = (iso: string) => new Date(iso).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' });
 // « 29 sept. » cette année, « 19 mai 2025 » avant
 const shortDay = (iso: string) => {
