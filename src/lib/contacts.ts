@@ -113,3 +113,12 @@ export async function pickFromPhone(multiple: boolean): Promise<string[]> {
 // Couleur d'une personne (toujours la même pour un nom) : pastilles et avatars
 const COLORS = ['#F97316', '#3B82F6', '#EC4899', '#14B8A6', '#8B5CF6', '#EAB308', '#EF4444', '#0EA5E9'];
 export const personColor = (name: string) => COLORS[[...name].reduce((s, c) => s + c.charCodeAt(0), 0) % COLORS.length];
+
+// Renommer un contact (ou le fusionner : si le nouveau nom existe déjà, l'ancien disparaît simplement)
+export function renameContact(from: string, to: string) {
+  const name = clean(to);
+  if (!name) return;
+  const rest = names.filter((n) => n !== from && norm(n) !== norm(from));
+  const known = rest.some((n) => norm(n) === norm(name));
+  save((known ? rest : [...rest, name]).sort((a, b) => a.localeCompare(b, 'fr')));
+}

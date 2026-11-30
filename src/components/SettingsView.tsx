@@ -41,6 +41,7 @@ interface SettingsViewProps {
   onImport: (plan: ImportPlan, replace: boolean) => void;
   onRestore: (backup: Backup) => void;
   onRestoreTrash: (id: string) => void;
+  onEditDebts?: (updates: { id: string; changes: Partial<Transaction> }[], message: string) => void; // Contacts : renommer / regrouper une personne
   onChange: (s: Settings) => void;
   onBack: () => void;
 }
@@ -85,7 +86,7 @@ const THEMES: { id: ThemePref; label: string; Icon: typeof Sun }[] = [
   { id: 'dark', label: 'Sombre', Icon: Moon },
 ];
 
-export const SettingsView: React.FC<SettingsViewProps> = ({ settings, wallets, transactions, categories, budgets, ristournes, onImport, onRestore, onRestoreTrash, onChange, onBack }) => {
+export const SettingsView: React.FC<SettingsViewProps> = ({ settings, wallets, transactions, categories, budgets, ristournes, onImport, onRestore, onRestoreTrash, onEditDebts, onChange, onBack }) => {
   const trashCount = useTrash().length;
   const contacts = useContacts(); // Paramètres › Contacts
   const desktop = useIsDesktop(); // ordinateur : pas de retour ni de titre en double, contenu sur plusieurs colonnes
@@ -276,7 +277,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ settings, wallets, t
         <NotificationsSettings />
       </Block>
     ),
-    contacts: <ContactsSettings />,
+    contacts: <ContactsSettings transactions={transactions} onEditDebts={onEditDebts} />,
     lock: (
       <Block hint="Un code (et Face ID ou l'empreinte si ton téléphone le permet) pour ouvrir Wallo.">
         <LockSettings />

@@ -1,12 +1,39 @@
-import React, { useRef, useState } from 'react';
-import { FileUp, Plus, Search, Smartphone, Trash2, X } from 'lucide-react';
-import { addContacts, clearContacts, namesFromVcf, norm, phoneContacts, pickFromPhone, personColor, removeContact, useContacts } from '../lib/contacts';
+import React, { useMemo, useRef, useState } from 'react';
+import { ChevronRight, FileUp, Plus, Search, Smartphone, X } from 'lucide-react';
+import { addContacts, clearContacts, namesFromVcf, norm, phoneContacts, pickFromPhone, personColor, removeContact, renameContact, useContacts } from '../lib/contacts';
+import { Transaction } from '../types';
+import { ContactEdit } from './ContactEdit';
 import { askConfirm } from '../lib/confirm';
 import { MemberAvatar } from './Members';
 
 // Paramètres › Contacts : importer ses contacts (téléphone ou fichier .vcf) ou les écrire, pour « Avec qui ? »
-export const ContactsSettings: React.FC = () => {
+export const ContactsSettings: React.FC<{
+  transactions?: Transaction[];
+  onEditDebts?: (updates: { id: string; changes: Partial<Transaction> }[], message: string) => void;
+}> = ({ transactions = [], onEditDebts }) => {
   const contacts = useContacts();
+  const [editing, setEditing] = useState<string | null>(null);
+  // Noms déjà utilisés dans Dettes et prêts : dans la liste aussi (pour les renommer ou les regrouper)
+  const usedNames = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const t of transactions) if (t.withPerson?.trim() && !m.has(norm(t.withPerson))) m.set(norm(t.withPerson), t.withPerson.trim());
+    return m;
+  }, [transactions]);
+  const contactKeys = new Set(contacts.map(norm));
+  const everyone = [...contacts, ...[...usedNames.values()].filter((n) => !contactKeys.has(norm(n)))].sort((a, b) => a.localeCompare(b, 'fr'));
+  const txsOf = (n: string) => transactions.filter((t) => t.withPerson && norm(t.withPerson) === norm(n));
+  // Renommer / regrouper : la liste de contacts, et le nom sur ses opérations de Dettes et prêts
+  const rename = (from: string, to: string) => {
+    const merged = everyone.some((n) => norm(n) === norm(to) && norm(n) !== norm(from));
+    if (contactKeys.has(norm(from))) renameContact(from, to);
+    const updates = txsOf(from).map((t) => ({
+      id: t.id,
+      changes: { withPerson: to, ...(t.title === `${t.category} · ${t.withPerson}` ? { title: `${t.category} · ${to}` } : {}) } as Partial<Transaction>,
+    }));
+    if (updates.length && onEditDebts) onEditDebts(updates, merged ? `${from} et ${to} regroupés` : `Renommé en ${to}`);
+    setEditing(null);
+    setMsg(merged ? `« ${from} » regroupé avec « ${to} ».` : `Renommé en « ${to} ».`);
+  };
   const [name, setName] = useState('');
   const [q, setQ] = useState('');
   const [msg, setMsg] = useState<string | null>(null);
@@ -20,7 +47,7 @@ export const ContactsSettings: React.FC = () => {
     setMsg(names.length ? null : 'Aucun contact trouvé dans ce fichier (il faut un fichier .vcf).');
     if (names.length) done(addContacts(names));
   };
-  const shown = q.trim() ? contacts.filter((c) => norm(c).includes(norm(q))) : contacts;
+  const shown = q.trim() ? everyone.filter((c) => norm(c).includes(norm(q))) : everyone;
   const btn = 'flex-1 min-w-0 h-12 rounded-2xl bg-white flex items-center justify-center gap-2 text-[14px] font-semibold text-slate-700 cursor-pointer';
 
   return (
@@ -68,23 +95,25 @@ export const ContactsSettings: React.FC = () => {
         </form>
       </div>
 
-      {contacts.length > 0 && (
+      {everyone.length > 0 && (
         <>
           <div className="flex items-center justify-between px-4 mb-1.5">
             <h3 className="text-[12px] font-semibold uppercase tracking-wider text-slate-400">
-              {contacts.length} contact{contacts.length > 1 ? 's' : ''}
+              {everyone.length} personne{everyone.length > 1 ? 's' : ''}
             </h3>
-            <button
-              type="button"
-              onClick={async () => {
-                if (await askConfirm({ title: 'Effacer tous les contacts ?', message: 'Les noms déjà utilisés dans tes dettes et prêts restent.', confirmLabel: 'Tout effacer', danger: true })) clearContacts();
-              }}
-              className="text-[12px] font-semibold text-red-600 cursor-pointer"
-            >
-              Tout effacer
-            </button>
+            {contacts.length > 0 && (
+              <button
+                type="button"
+                onClick={async () => {
+                  if (await askConfirm({ title: 'Effacer tous les contacts ?', message: 'Les noms déjà utilisés dans tes dettes et prêts restent.', confirmLabel: 'Tout effacer', danger: true })) clearContacts();
+                }}
+                className="text-[12px] font-semibold text-red-600 cursor-pointer"
+              >
+                Tout effacer
+              </button>
+            )}
           </div>
-          {contacts.length > 8 && (
+          {everyone.length > 8 && (
             <div className="flex items-center gap-2 h-11 px-3.5 mb-2 rounded-2xl bg-white border border-slate-100">
               <Search className="w-4 h-4 text-slate-400" />
               <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Chercher" aria-label="Chercher un contact" className="field-plain flex-1 min-w-0 bg-transparent text-[15px] outline-none" />
@@ -96,18 +125,37 @@ export const ContactsSettings: React.FC = () => {
             </div>
           )}
           <div className="rounded-3xl bg-white border border-slate-100 divide-y divide-slate-100 overflow-hidden">
-            {shown.slice(0, 100).map((c) => (
-              <div key={c} className="flex items-center gap-3 pl-4 pr-1.5 min-h-[52px]">
-                <MemberAvatar name={c} color={personColor(c)} size="sm" />
-                <span className="flex-1 min-w-0 text-[15px] text-slate-900 truncate">{c}</span>
-                <button type="button" onClick={() => removeContact(c)} aria-label={`Retirer ${c}`} className="w-9 h-9 shrink-0 rounded-full text-slate-400 hover:text-red-600 flex items-center justify-center cursor-pointer">
-                  <Trash2 className="w-4 h-4" />
+            {shown.slice(0, 100).map((c) => {
+              const n = txsOf(c).length;
+              return editing === c ? (
+                <ContactEdit
+                  key={c}
+                  name={c}
+                  others={everyone.filter((x) => x !== c)}
+                  used={n}
+                  canRemove={contactKeys.has(norm(c))}
+                  onSave={(to) => rename(c, to)}
+                  onRemove={() => {
+                    removeContact(c);
+                    setEditing(null);
+                  }}
+                  onCancel={() => setEditing(null)}
+                />
+              ) : (
+                <button key={c} type="button" onClick={() => setEditing(c)} className="w-full flex items-center gap-3 px-4 min-h-[56px] text-left cursor-pointer hover:bg-slate-50 active:bg-slate-100">
+                  <MemberAvatar name={c} color={personColor(c)} size="sm" />
+                  <span className="flex-1 min-w-0">
+                    <span className="block text-[15px] text-slate-900 truncate">{c}</span>
+                    {n > 0 && <span className="block text-[12px] text-slate-400">{n} opération{n > 1 ? 's' : ''} · Dettes et prêts</span>}
+                  </span>
+                  <ChevronRight className="w-4 h-4 text-slate-300 shrink-0" />
                 </button>
-              </div>
-            ))}
+              );
+            })}
             {shown.length === 0 && <p className="px-4 py-4 text-[14px] text-slate-400">Aucun nom ne correspond.</p>}
           </div>
-          {shown.length > 100 && <p className="text-[12px] text-slate-400 mt-1.5 px-4">Et {shown.length - 100} autres : cherche un nom pour le trouver.</p>}
+          <p className="text-[12px] text-slate-400 mt-1.5 px-4">Touche un nom pour le changer, ou le regrouper avec un autre s'il s'agit de la même personne.</p>
+          {shown.length > 100 && <p className="text-[12px] text-slate-400 mt-1 px-4">Et {shown.length - 100} autres : cherche un nom pour le trouver.</p>}
         </>
       )}
     </div>
