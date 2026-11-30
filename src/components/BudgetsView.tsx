@@ -616,9 +616,25 @@ const BudgetSheet: React.FC<{
   const customOk = period !== 'custom' || (!!from && !!to && to >= from);
   const currency = budget?.currency ?? settings.mainCurrency;
   // Catégories principales de dépenses pas encore budgétées (+ celle du budget modifié)
-  const choices = categories.filter(
-    (c) => !c.parentId && (c.type === 'expense' || (c.type === 'debt' && c.direction === 'out')) && (!taken.includes(c.id) || c.id === budget?.categoryId)
-  );
+  const free = (c: Category) => !taken.includes(c.id) || c.id === budget?.categoryId;
+  const choices = categories.filter((c) => !c.parentId && (c.type === 'expense' || (c.type === 'debt' && c.direction === 'out')) && free(c));
+  // Ce qu'on dépense d'habitude dans chaque catégorie (moyenne des 3 dernières périodes) : affiché sur les cases, pour trier
+  const habits = useMemo(() => {
+    const m = new Map<string, number>();
+    if (panel !== 'category') return m;
+    for (const c of categories) {
+      if (c.type === 'income') continue;
+      m.set(c.id, pastSpending(c.id, transactions, categories, settings, period === 'custom' ? 'month' : period).average);
+    }
+    return m;
+  }, [panel, categories, transactions, settings, period]);
+  const byHabit = (a: Category, b: Category) => (habits.get(b.id) ?? 0) - (habits.get(a.id) ?? 0) || a.name.localeCompare(b.name, 'fr');
+  const mainChoices = choices.filter((c) => c.type === 'expense').sort(byHabit);
+  const debtChoices = choices.filter((c) => c.type === 'debt').sort(byHabit);
+  const childrenOf = (id: string) => categories.filter((c) => c.parentId === id && free(c)).sort(byHabit);
+  const [openParent, setOpenParent] = useState<string | null>(null); // catégorie dont on montre les sous-catégories
+  const parent = categories.find((c) => c.id === openParent);
+  const compact = (v: number) => new Intl.NumberFormat('fr-FR', { notation: 'compact', maximumFractionDigits: 1 }).format(v);
   const globalFree = !taken.includes(null) || budget?.categoryId === null;
   const cat = categories.find((c) => c.id === categoryId);
   const past = categoryId !== undefined ? pastSpending(categoryId, transactions, categories, settings, period, { from, to }) : null;
@@ -663,21 +679,31 @@ const BudgetSheet: React.FC<{
   const pick = (id: string | null) => {
     haptic();
     setCategoryId(id);
+    setOpenParent(null);
     setPicking(false);
   };
-  const tile = (id: string | null, label: string, icon: React.ReactNode) => (
+  // Une case : icône, nom, et ce qu'on y dépense d'habitude. Avec des sous-catégories : on les ouvre d'abord
+  const tile = (id: string | null, label: string, icon: React.ReactNode, opts: { subs?: number; habit?: number } = {}) => (
     <button
       key={id ?? 'all'}
-      onClick={() => pick(id)}
+      onClick={() => {
+        if (opts.subs && id) {
+          haptic();
+          setOpenParent(id);
+        } else pick(id);
+      }}
       className={`relative min-w-0 flex flex-col items-center justify-center gap-1 px-1 py-2 rounded-2xl cursor-pointer transition ${
         categoryId === id ? 'is-selected' : 'bg-slate-100 hover:bg-slate-200/70'
       }`}
     >
       {categoryId === id && <SelCheck />}
+      {/* Des sous-catégories : une petite flèche, on les ouvre en touchant */}
+      {!!opts.subs && <ChevronRight className="absolute top-1.5 right-1.5 w-3.5 h-3.5 text-slate-400" aria-label={`${opts.subs} sous-catégories`} />}
       {icon}
       <span className="w-full text-center text-[12px] font-bold text-slate-900 leading-tight line-clamp-2 break-words hyphens-auto" lang="fr">
         {label}
       </span>
+      {opts.habit ? <span className="text-[11px] font-semibold text-slate-400 tabular-nums leading-none">≈ {compact(opts.habit)}</span> : null}
     </button>
   );
   const suggestion = (label: string, v: number) =>
@@ -716,7 +742,8 @@ const BudgetSheet: React.FC<{
           <p className="mt-1.5 text-xs text-slate-500">{period === 'custom' ? (customOk && from ? `du ${rangeText(budgetRange({ period, from, to }))}` : 'sur la période choisie') : periodInfo.per}</p>
         </div>
 
-        {/* Pour quoi ? */}
+        {/* Pour quoi ? (pendant le choix, la grille suffit : le bouton revient une fois la catégorie choisie) */}
+        {!(picking && categoryId === undefined) && (
         <button
           onClick={() => !budget && setPicking((x) => !x)}
           disabled={!!budget}
@@ -728,11 +755,12 @@ const BudgetSheet: React.FC<{
           <span className="flex-1 min-w-0">
             <span className="block text-[11px] font-semibold text-slate-500">Pour quoi ?</span>
             <span className={`block text-sm font-bold truncate ${categoryId === undefined ? 'text-slate-400' : 'text-slate-900'}`}>
-              {categoryId === undefined ? 'Choisis une catégorie' : cat?.name ?? 'Toutes les dépenses'}
+              {categoryId === undefined ? 'Choisis une catégorie' : cat ? (cat.parentId ? `${categories.find((c) => c.id === cat.parentId)?.name ?? ''} › ${cat.name}` : cat.name) : 'Toutes les dépenses'}
             </span>
           </span>
           {!budget && <ChevronDown className={`w-4 h-4 shrink-0 text-slate-400 transition-transform ${picking ? 'rotate-180' : ''}`} />}
         </button>
+        )}
 
         <button
           onClick={() => {
@@ -817,13 +845,36 @@ const BudgetSheet: React.FC<{
               )}
             </div>
           ) : picking ? (
+            parent ? (
+              // Sous-catégories : toute la catégorie, ou une seule de ses sous-catégories
+              <div key={parent.id} className="animate-pick-in">
+                <button onClick={() => setOpenParent(null)} className="flex items-center gap-1.5 mb-2 text-[13px] font-semibold text-slate-600 cursor-pointer">
+                  <ChevronLeft className="w-4 h-4" /> {parent.name}
+                </button>
+                <div className="grid grid-cols-4 gap-1.5">
+                  {free(parent) && tile(parent.id, 'Tout', <IconBadge icon={parent.icon} image={parent.image} color={parent.color} size="sm" />, { habit: habits.get(parent.id) })}
+                  {childrenOf(parent.id).map((c) => tile(c.id, c.name, <IconBadge icon={c.icon} image={c.image} color={c.color ?? parent.color} size="sm" />, { habit: habits.get(c.id) }))}
+                </div>
+                <p className="text-[12px] text-slate-400 mt-2">« Tout » : toute la catégorie {parent.name}, sous-catégories comprises.</p>
+              </div>
+            ) : (
             <div className="animate-fade-in">
-              <p className="text-xs text-slate-500 mb-2">Les sous-catégories comptent dans leur catégorie.</p>
+              <h3 className="text-[15px] font-bold text-slate-900 mb-0.5">Pour quoi ?</h3>
+              <p className="text-xs text-slate-500 mb-2">≈ ce que tu y dépenses d'habitude {period === 'custom' ? 'par mois' : periodInfo.per}. Les plus grosses dépenses d'abord.</p>
               <div className="grid grid-cols-4 gap-1.5">
                 {globalFree && tile(null, 'Toutes les dépenses', <BudgetIcon size="sm" />)}
-                {choices.map((c) => tile(c.id, c.name, <IconBadge icon={c.icon} image={c.image} color={c.color} size="sm" />))}
+                {mainChoices.map((c) => tile(c.id, c.name, <IconBadge icon={c.icon} image={c.image} color={c.color} size="sm" />, { habit: habits.get(c.id), subs: childrenOf(c.id).length }))}
               </div>
+              {debtChoices.length > 0 && (
+                <>
+                  <h4 className="text-[12px] font-semibold uppercase tracking-wider text-slate-400 mt-4 mb-1.5 px-1">Dettes</h4>
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {debtChoices.map((c) => tile(c.id, c.name, <IconBadge icon={c.icon} image={c.image} color={c.color} size="sm" />, { habit: habits.get(c.id), subs: childrenOf(c.id).length }))}
+                  </div>
+                </>
+              )}
             </div>
+            )
           ) : (
             <>
               {past && (past.last > 0 || past.average > 0) ? (
