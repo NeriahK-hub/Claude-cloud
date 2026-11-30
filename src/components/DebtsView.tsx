@@ -5,7 +5,8 @@ import { DebtMove, DebtShare, Settings, Transaction, Wallet } from '../types';
 import type { Cloud } from '../lib/sync/useCloud';
 import { DebtActions, DebtSummary, InterestSheet, SharedDebtDetail } from './SharedDebt';
 import { convertBetween, formatMoney, toMain } from '../lib/money';
-import { DEBT_CATEGORY, debtKey, debtsSummary, DebtEntry, DebtSide, dueLevel, NO_NAME, samePerson } from '../lib/debts';
+import { PersonField } from './PersonField';
+import { DEBT_CATEGORY, debtKey, debtKindOf, debtsSummary, DebtEntry, DebtSide, dueLevel, NO_NAME, samePerson } from '../lib/debts';
 import { DateField, formatDay, localDay } from './DatePicker';
 import { MemberAvatar } from './Members';
 import { TransactionItem } from './TransactionItem';
@@ -255,7 +256,7 @@ export const DebtsView: React.FC<DebtsViewProps> = ({ transactions, settings, on
           // Échéance : posée sur les prêts / emprunts du tour en cours (la plus proche compte)
           onSetDue={(day) =>
             onEdit(
-              viewing.txs.filter((t) => t.categoryId === DEBT_CATEGORY[viewing.side].more).map((t) => ({ id: t.id, changes: { dueDate: day } })),
+              viewing.txs.filter((t) => debtKindOf(t.categoryId)?.kind === 'more').map((t) => ({ id: t.id, changes: { dueDate: day } })),
               day ? `À rembourser le ${formatDay(day).toLowerCase()}` : 'Date de remboursement retirée'
             )
           }
@@ -510,7 +511,7 @@ const DebtEditor: React.FC<{
   const parse = (v: string) => Number(v.replace(/\s/g, '').replace(',', '.'));
   const amounts = Object.fromEntries(Object.entries(texts).map(([id, v]) => [id, parse(v)]));
   const invalid = Object.values(amounts).some((v) => !(v > 0));
-  const grows = (t: Transaction) => t.categoryId === DEBT_CATEGORY[e.side].more;
+  const grows = (t: Transaction) => debtKindOf(t.categoryId)?.kind === 'more';
   // Reste recalculé avec les montants saisis
   const inDebt = (v: number, c: string) => (e.currency ? convertBetween(v, c, e.currency, settings) ?? toMain(v, c, settings) : toMain(v, c, settings));
   const sum = (list: Transaction[]) => list.reduce((s, t) => s + (amounts[t.id] > 0 ? Math.abs(inDebt(amounts[t.id], t.currency)) : 0), 0);
@@ -569,7 +570,7 @@ const DebtEditor: React.FC<{
         </div>
 
         <label className="block text-xs font-bold text-slate-500 mb-1">Nom</label>
-        <input value={name} onChange={(ev) => setName(ev.target.value)} placeholder="Nom de la personne" className={field} />
+        <PersonField value={name} onChange={setName} placeholder="Nom de la personne" />
         {suggestions.length > 0 && (
           <div className="mt-2">
             <div className="text-[12px] text-slate-500 mb-1.5">C'est la même personne que… (les deux seront regroupées)</div>

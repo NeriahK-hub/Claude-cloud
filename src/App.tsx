@@ -20,7 +20,7 @@ import { JoinRistourneSheet } from './components/JoinRistourne';
 import { clearPendingDebtInvite, clearPendingInvite, clearPendingRistourneInvite, takeDebtInviteFromUrl, takeInviteFromUrl, takeRistourneInviteFromUrl } from './lib/invite';
 import { JoinDebtSheet } from './components/JoinDebt';
 import { QrScanner, TypeCodeSheet } from './components/QrInvite';
-import { debtKindOf, DebtEntry, debtsSummary, dueLevel, samePerson } from './lib/debts';
+import { debtKindOf, DebtEntry, debtsSummary, dueLevel, samePerson, setDebtCategories } from './lib/debts';
 import { debtCategoryOf, debtMoneyOut, isLive, shareTotals } from './lib/debtShares';
 import type { DebtPreset } from './components/DebtsView';
 import { budgetPace, budgetStatus, periodOf } from './lib/budgets';
@@ -60,7 +60,7 @@ import { GoalCelebration } from './components/pages';
 import { RistourneGoalPrompt } from './components/WalletsView';
 import { checkMilestones, Crossing, requestDeposit, requestNewGoal, requestViewGoal } from './lib/goalMilestones';
 import { reminderDue } from './lib/goals';
-import { dueDates, dueLevel as recurringDue, endsAfter, nextAfter, occurrenceId, ymd } from './lib/recurring';
+import { dueDates, dueLevel as recurringDue, endsAfter, nextAfter, occurrenceId, paidByOther, payerText, ymd } from './lib/recurring';
 import { currentMarket, useMarketRates } from './lib/marketRate';
 import { usesUsdAndCdf } from './components/RateCard';
 
@@ -86,6 +86,7 @@ export default function App() {
   const [wallets, setWallets] = usePersistentState<Wallet[]>('ap.wallets', DEFAULT_WALLETS);
   const [transactions, setTransactions] = usePersistentState<Transaction[]>('ap.transactions', []);
   const [categories, setCategories] = usePersistentState<Category[]>('ap.categories', DEFAULT_CATEGORIES);
+  setDebtCategories(categories); // catégories Dette / Prêt créées par la personne : comptées dans Dettes et prêts
   const [storedSettings, setSettings] = usePersistentState<Settings>('ap.settings', DEFAULT_SETTINGS);
   const [activeWalletId, setActiveWalletId] = usePersistentState<string>('ap.activeWallet', 'all');
   const [budgets, setBudgets] = usePersistentState<Budget[]>('ap.budgets', []);
@@ -885,13 +886,15 @@ export default function App() {
     });
   };
   // « Oui » / « Payé » : l'opération est créée, la prochaine date avance
+  // (payée par quelqu'un d'autre, si « Qui paie ? » est activé : rien n'est créé dans mes portefeuilles)
   const handleConfirmRecurring = (r: Recurring, amount?: number) => {
+    const byOther = paidByOther(r);
     const value = amount ?? r.amount;
-    if (!value || value <= 0) return;
-    recordOccurrence(r, r.nextDate, value);
+    if (!byOther && (!value || value <= 0)) return;
+    if (!byOther) recordOccurrence(r, r.nextDate, value!);
     const last = endsAfter(r, r.nextDate); // dernier paiement prévu : c'est fini
     handleUpdateRecurring(r.id, { nextDate: nextAfter(r.nextDate, r), ...(last ? { active: false } : {}) });
-    showToast(last ? `${r.title} : dernier paiement, terminé` : r.bill ? `${r.title} : payé` : `${r.title} : enregistré`);
+    showToast(last ? `${r.title} : dernier paiement, terminé` : byOther ? `${r.title} : payé par ${payerText(r)}` : r.bill ? `${r.title} : payé` : `${r.title} : enregistré`);
   };
   // « Pas cette fois » : on passe à la date suivante sans rien créer
   const handleSkipRecurring = (r: Recurring) => {
@@ -906,7 +909,7 @@ export default function App() {
     for (const r of liveRecurrings) {
       if (r.mode !== 'auto' || r.bill || !r.amount || !r.active || r.nextDate > today) continue;
       const days = dueDates(r, today);
-      days.forEach((day) => recordOccurrence(r, day, r.amount!));
+      if (!paidByOther(r)) days.forEach((day) => recordOccurrence(r, day, r.amount!)); // payée par quelqu'un d'autre : on avance seulement
       if (days.length) updates.push({ id: r.id, nextDate: nextAfter(days[days.length - 1], r), ...(endsAfter(r, days[days.length - 1]) ? { active: false } : {}) });
     }
     if (updates.length) setRecurrings((prev) => prev.map((r) => ({ ...r, ...(updates.find((u) => u.id === r.id) ?? {}) })));

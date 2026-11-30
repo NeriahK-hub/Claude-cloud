@@ -446,6 +446,7 @@ export const recurringRow = (r: Recurring): Row => ({
   ...(r.cancelBy !== undefined ? { cancel_by: r.cancelBy || null } : {}),
   ...(r.note !== undefined ? { note: r.note || null } : {}), // migration 20261023
   ...(r.until !== undefined ? { until_date: r.until || null } : {}), // migration 20261027
+  ...(r.payerKind !== undefined ? { payer_kind: r.payerKind || null, payer_name: (r.payerKind && r.payerName) || null } : {}), // migration 20261031
   next_date: r.nextDate,
   anchor_day: r.anchorDay ?? null,
   mode: r.mode,
@@ -469,6 +470,8 @@ export const recurringFromRow = (r: Row, me: string): Recurring => ({
   cancelBy: r.cancel_by ? String(r.cancel_by).slice(0, 10) : undefined,
   note: r.note ? String(r.note) : undefined,
   until: r.until_date ? String(r.until_date).slice(0, 10) : undefined,
+  payerKind: r.payer_kind === 'person' || r.payer_kind === 'business' || r.payer_kind === 'company' ? r.payer_kind : undefined,
+  payerName: r.payer_kind && r.payer_name ? String(r.payer_name) : undefined,
   nextDate: String(r.next_date).slice(0, 10),
   anchorDay: r.anchor_day != null ? Number(r.anchor_day) : undefined,
   mode: r.mode === 'auto' ? 'auto' : 'ask',

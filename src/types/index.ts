@@ -114,6 +114,8 @@ export interface Recurring {
   every?: number; // semaine / mois / année : tous les N (absent = 1 : « toutes les 2 semaines », « tous les 3 mois »)
   until?: string; // dernier paiement (AAAA-MM-JJ, inclus) : ensuite c'est fini ; absent = sans fin ; '' = fin retirée
   note?: string; // mémo libre (« code client », « résilier avant… ») ; '' = retiré
+  payerKind?: 'person' | 'business' | 'company' | ''; // qui paie : absent = moi ; '' = revenu à « moi » (Paramètres › À venir)
+  payerName?: string; // son nom (« Papa », « Boutique Mama Ida », « Vodacom »)
   nextDate: string; // AAAA-MM-JJ : prochaine fois (facture : date limite)
   anchorDay?: number; // chaque mois / année : le jour voulu (31 -> 28 février puis de nouveau 31 mars)
   mode: 'ask' | 'auto'; // me demander / créer toute seule

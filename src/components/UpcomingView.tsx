@@ -3,10 +3,11 @@ import { ChevronLeft, List, CalendarDays, Plus, X, Repeat, Receipt, ArrowDownLef
 import { Recurring, Settings, Transaction, Wallet } from '../types';
 import { Category } from '../data/categories';
 import { convertBetween, formatMoney } from '../lib/money';
-import { getPrefs } from '../lib/display';
-import { BILL_PRESETS, countUntil, daysBetween, dueLevel, frequencyText, nthDate, occurrencesBetween, parseDay, ymd } from '../lib/recurring';
+import { getPrefs, useDisplayPrefs } from '../lib/display';
+import { BILL_PRESETS, PAYER_KINDS, paidByOther, payerText, countUntil, daysBetween, dueLevel, frequencyText, nthDate, occurrencesBetween, parseDay, ymd } from '../lib/recurring';
 import { useIsDesktop } from '../hooks/useIsDesktop';
 import { DateField } from './DatePicker';
+import { PersonField } from './PersonField';
 import { Group, NavRow, PickRow, SwitchRow } from './FormRows';
 import { AppIcon, IconBadge } from './AppIcon';
 import { askConfirm } from '../lib/confirm';
@@ -31,7 +32,8 @@ const DueRow: React.FC<{
   onSkip: (r: Recurring) => void;
   onEdit?: (r: Recurring) => void; // changer le nom, le montant, la date, ou supprimer
 }> = ({ r, category, onConfirm, onSkip, onEdit }) => {
-  const [other, setOther] = useState(!r.amount); // montant à taper (facture qui change, ou montant différent)
+  const byOther = paidByOther(r); // payé par quelqu'un d'autre : juste savoir si c'est fait
+  const [other, setOther] = useState(!r.amount && !byOther); // montant à taper (facture qui change, ou montant différent)
   const [amount, setAmount] = useState('');
   const today = ymd(new Date());
   const late = r.nextDate < today;
@@ -39,7 +41,7 @@ const DueRow: React.FC<{
   const isIn = r.direction === 'in';
   const days = daysBetween(r.nextDate, today); // jours de retard
   // Ligne 2 : le montant en gras, puis la question (« 5,49 $ : C'est payé ? »)
-  const question = r.bill ? (r.nextDate > today ? 'À payer' : "À payer aujourd'hui") : isIn ? "L'as-tu reçu\u00a0?" : "C'est payé\u00a0?";
+  const question = byOther ? `Payé par ${payerText(r)}\u00a0?` : r.bill ? (r.nextDate > today ? 'À payer' : "À payer aujourd'hui") : isIn ? "L'as-tu reçu\u00a0?" : "C'est payé\u00a0?";
   // Ligne 3 : quand
   const when = r.bill && r.nextDate > today ? `Avant le ${dayText(r.nextDate)}` : `Prévu le ${dayText(r.nextDate)}`;
   const yes = isIn ? 'Oui, reçu' : "Oui, c'est payé";
@@ -53,7 +55,7 @@ const DueRow: React.FC<{
             {r.amount ? (
               <>
                 <span className="font-bold text-slate-900 tabular-nums">{money(r.amount, r.currency)}</span>
-                {r.bill ? ` (habituel) : ${question.toLowerCase()}` : `\u00a0: ${question}`}
+                {r.bill && !byOther ? ` (habituel) : ${question.toLowerCase()}` : `\u00a0: ${question}`}
               </>
             ) : (
               question
@@ -103,7 +105,7 @@ const DueRow: React.FC<{
           {skipText(r)}
         </button>
       </div>
-      {r.amount && !other && (
+      {r.amount && !other && !byOther && (
         <button onClick={() => setOther(true)} className="mt-2.5 text-[12px] font-semibold text-slate-500 underline underline-offset-2 cursor-pointer">
           Le montant était différent ?
         </button>
@@ -142,7 +144,15 @@ export const UpcomingView: React.FC<{
   const [fromSub, setFromSub] = useState<Subscription | null>(null); // abonnement repéré à ajouter (formulaire pré-rempli)
   const today = ymd(new Date());
   const pending = pendingRecurrings(recurrings, today);
+  const splitOn = useDisplayPrefs().splitPayer; // « Qui paie ? » activé dans Paramètres
+  const minePending = pending.filter((r) => !paidByOther(r));
+  const othersPending = pending.filter(paidByOther);
   const catOf = (id?: string) => categories.find((c) => c.id === id);
+  // Noms déjà utilisés (dettes, « Qui paie ? ») : suggestions dans le formulaire
+  const people = useMemo(
+    () => [...new Set([...recurrings.map((r) => r.payerKind === 'person' ? r.payerName?.trim() : ''), ...transactions.map((t) => t.withPerson?.trim())].filter((x): x is string => !!x))].slice(0, 30),
+    [recurrings, transactions]
+  );
   // Dépenses qui reviennent chaque mois sans être notées ici : on te les montre pour que tu décides
   const subs = useMemo(() => findSubscriptions(transactions, settings, categories, recurrings), [transactions, settings, categories, recurrings]);
   const newSubs = subs.filter((x) => !x.known).length;
@@ -174,9 +184,10 @@ export const UpcomingView: React.FC<{
     // (les échéances en retard comptent aussi : elles restent à payer)
     const items = recurrings.filter((r) => r.active).flatMap((r) => occurrencesBetween(r, r.nextDate < today ? r.nextDate : today, end).map((day) => ({ r, day })));
     const sum = (dir: 'in' | 'out') =>
-      items.filter((x) => x.r.direction === dir && x.r.amount).reduce((s, x) => s + (convertBetween(x.r.amount!, x.r.currency, settings.mainCurrency, settings) ?? 0), 0);
-    return { out: sum('out'), in: sum('in'), unknown: items.some((x) => !x.r.amount) };
-  }, [recurrings, today, settings]);
+      items.filter((x) => x.r.direction === dir && x.r.amount && !paidByOther(x.r)).reduce((s, x) => s + (convertBetween(x.r.amount!, x.r.currency, settings.mainCurrency, settings) ?? 0), 0);
+    const others = items.filter((x) => x.r.amount && paidByOther(x.r)).reduce((t, x) => t + (convertBetween(x.r.amount!, x.r.currency, settings.mainCurrency, settings) ?? 0), 0);
+    return { out: sum('out'), in: sum('in'), others, unknown: items.some((x) => !x.r.amount && !paidByOther(x.r)) };
+  }, [recurrings, today, settings, splitOn]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Prochainement : une ligne par élément (sa prochaine date), sans ceux déjà « à faire »
   const pendingIds = new Set(pending.map((r) => r.id));
@@ -197,13 +208,13 @@ export const UpcomingView: React.FC<{
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([key, items]) => {
         const sorted = items.sort((a, b) => a.day.localeCompare(b.day));
-        const out = sorted.filter((x) => x.r.direction === 'out' && x.r.amount).reduce((t, x) => t + (convertBetween(x.r.amount!, x.r.currency, settings.mainCurrency, settings) ?? 0), 0);
+        const out = sorted.filter((x) => x.r.direction === 'out' && x.r.amount && !paidByOther(x.r)).reduce((t, x) => t + (convertBetween(x.r.amount!, x.r.currency, settings.mainCurrency, settings) ?? 0), 0);
         const inc = sorted.filter((x) => x.r.direction === 'in' && x.r.amount).reduce((t, x) => t + (convertBetween(x.r.amount!, x.r.currency, settings.mainCurrency, settings) ?? 0), 0);
         const d = new Date(`${key}-01T00:00`);
         const label = key === today.slice(0, 7) ? 'Ce mois-ci' : d.toLocaleDateString('fr-FR', { month: 'long', ...(d.getFullYear() !== now.getFullYear() ? { year: 'numeric' } : {}) });
         return { key, label, items: sorted, out, inc };
       });
-  }, [recurrings, today, settings, pending]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [recurrings, today, settings, pending, splitOn]); // eslint-disable-line react-hooks/exhaustive-deps
   const paused = recurrings.filter((r) => !r.active);
   const how = (r: Recurring) =>
     r.bill ? 'Facture' : r.mode === 'auto' ? 'Noté tout seul' : 'On te demandera';
@@ -236,13 +247,13 @@ export const UpcomingView: React.FC<{
             {near && !ended && <span className="shrink-0 px-1.5 py-0.5 rounded-md bg-amber-500/15 text-amber-600 font-bold">{near}</span>}
             {lastOne && <span className="shrink-0 px-1.5 py-0.5 rounded-md bg-slate-500/15 text-slate-500 font-bold">Dernier</span>}
             <span className="truncate">
-              {ended ? <span className="text-emerald-600 font-semibold">Terminé</span> : r.cancelBy ? <span className="text-amber-600 font-semibold">À résilier</span> : how(r)}
+              {ended ? <span className="text-emerald-600 font-semibold">Terminé</span> : r.cancelBy ? <span className="text-amber-600 font-semibold">À résilier</span> : paidByOther(r) ? <span className="text-sky-600 font-semibold">Payé par {payerText(r)}</span> : how(r)}
               {r.note && <span> · {r.note}</span>}
             </span>
           </span>
         </span>
-        <span className={`text-right text-[15px] font-bold tabular-nums shrink-0 ${r.direction === 'in' ? 'text-emerald-600' : 'text-slate-900'}`}>
-          {r.amount ? `${r.direction === 'in' ? '+' : '−'}${money(r.amount, r.currency)}` : <span className="text-[12px] font-semibold text-slate-400">à saisir</span>}
+        <span className={`text-right text-[15px] font-bold tabular-nums shrink-0 ${r.direction === 'in' ? 'text-emerald-600' : paidByOther(r) ? 'text-slate-400' : 'text-slate-900'}`}>
+          {r.amount ? `${r.direction === 'in' ? '+' : paidByOther(r) ? '' : '−'}${money(r.amount, r.currency)}` : <span className="text-[12px] font-semibold text-slate-400">à saisir</span>}
           {r.amount && other(r.amount, r.currency) && <span className="block text-right text-[11px] font-medium text-slate-400">{other(r.amount, r.currency)}</span>}
         </span>
       </button>
@@ -262,7 +273,7 @@ export const UpcomingView: React.FC<{
     </div>
   );
   const summaryP =
-    month.out === 0 && month.in === 0 ? (
+    month.out === 0 && month.in === 0 && month.others === 0 ? (
       <p className="text-[14px] text-slate-500 mb-5 px-1">
         {month.unknown ? "D'ici la fin du mois : seulement des factures au montant à taper le moment venu." : "Plus rien de prévu d'ici la fin du mois."}
       </p>
@@ -272,7 +283,11 @@ export const UpcomingView: React.FC<{
           {(month.out > 0 || month.in === 0) && stat(`À payer d'ici le ${monthEnd}`, month.out, 'text-slate-900')}
           {month.in > 0 && stat('À recevoir', month.in, 'text-emerald-600')}
         </div>
-        {month.unknown && <p className="text-[12px] text-slate-400 mt-1.5 px-4">Sans les factures au montant qui change.</p>}
+        {(month.unknown || month.others > 0) && (
+          <p className="text-[12px] text-slate-400 mt-1.5 px-4">
+            {[month.others > 0 && `${money(month.others, settings.mainCurrency)} payés par d'autres, à part`, month.unknown && 'sans les factures au montant qui change'].filter(Boolean).join(' · ').replace(/^./, (c) => c.toUpperCase())}.
+          </p>
+        )}
       </div>
     );
   const tabsEl = (
@@ -298,11 +313,22 @@ export const UpcomingView: React.FC<{
     {view === 'calendar' && <UpcomingCalendar recurrings={recurrings} categories={categories} settings={settings} onEdit={setEditing} />}
     {view === 'list' && (
       <>
-    {pending.length > 0 && (
+    {minePending.length > 0 && (
       <div className="mb-5">
         <div className={section}>À faire maintenant</div>
         <div className="bg-white rounded-3xl border border-slate-100 px-4 divide-y divide-slate-100">
-          {pending.map((r) => (
+          {minePending.map((r) => (
+            <DueRow key={r.id} r={r} category={catOf(r.categoryId)} onConfirm={onConfirm} onSkip={onSkip} onEdit={setEditing} />
+          ))}
+        </div>
+      </div>
+    )}
+    {/* Payé par quelqu'un d'autre (si activé) : juste savoir si c'est fait */}
+    {othersPending.length > 0 && (
+      <div className="mb-5">
+        <div className={section}>Payé par d'autres</div>
+        <div className="bg-white rounded-3xl border border-slate-100 px-4 divide-y divide-slate-100">
+          {othersPending.map((r) => (
             <DueRow key={r.id} r={r} category={catOf(r.categoryId)} onConfirm={onConfirm} onSkip={onSkip} onEdit={setEditing} />
           ))}
         </div>
@@ -486,6 +512,7 @@ export const UpcomingView: React.FC<{
           wallets={wallets.filter((w) => !w.archived && (w.kind ?? 'basic') !== 'goal')}
           categories={categories}
           defaultCurrency={settings.mainCurrency}
+          people={people}
           onClose={() => setFromSub(null)}
           onSave={(data) => {
             onAdd(data);
@@ -501,6 +528,7 @@ export const UpcomingView: React.FC<{
           wallets={wallets.filter((w) => !w.archived && (w.kind ?? 'basic') !== 'goal')}
           categories={categories}
           defaultCurrency={settings.mainCurrency}
+          people={people}
           onClose={() => setEditing(null)}
           onSave={(data) => {
             if (typeof editing === 'object') onUpdate(editing.id, data);
@@ -535,11 +563,12 @@ const RecurringSheet: React.FC<{
   wallets: Wallet[];
   categories: Category[];
   defaultCurrency: string;
+  people?: string[]; // noms déjà utilisés (« Qui paie ? »)
   onClose: () => void;
   onSave: (r: Omit<Recurring, 'id' | 'createdAt' | 'active'>) => void;
   onToggle?: () => void;
   onDelete?: () => void;
-}> = ({ initial, prefill, bill, wallets, categories, defaultCurrency, onClose, onSave, onToggle, onDelete }) => {
+}> = ({ initial, prefill, bill, wallets, categories, defaultCurrency, people = [], onClose, onSave, onToggle, onDelete }) => {
   const seed = initial ?? prefill;
   const [kind, setKind] = useState<Kind>(initial ? (initial.bill ? 'bill' : initial.direction) : bill ? 'bill' : 'out');
   const [title, setTitle] = useState(seed?.title ?? '');
@@ -557,6 +586,10 @@ const RecurringSheet: React.FC<{
   const [cancel, setCancel] = useState(!!seed?.cancelBy);
   const [cancelBy, setCancelBy] = useState(seed?.cancelBy || '');
   const [note, setNote] = useState(seed?.note ?? '');
+  // Qui paie (seulement si activé dans Paramètres) : '' = moi
+  const splitOn = useDisplayPrefs().splitPayer;
+  const [payerKind, setPayerKind] = useState<NonNullable<Recurring['payerKind']>>(seed?.payerKind ?? '');
+  const [payerName, setPayerName] = useState(seed?.payerName ?? '');
   // Fin (facultatif) : jamais, après N fois, ou à une date
   const [endMode, setEndMode] = useState<'never' | 'times' | 'date'>(seed?.until ? 'date' : 'never');
   const [endTimes, setEndTimes] = useState('6');
@@ -813,6 +846,39 @@ const RecurringSheet: React.FC<{
             />
           </Group>
 
+          {splitOn && direction === 'out' && (
+            <Group title="Qui paie ?" hint={payerKind ? "Pas compté dans ce que tu as à payer. « C'est payé » ne crée pas d'opération dans ton portefeuille." : undefined}>
+              <div className="p-1.5 grid grid-cols-2 gap-1.5">
+                {[{ id: '' as const, label: 'Moi' }, ...PAYER_KINDS].map((k) => (
+                  <button
+                    key={k.id || 'me'}
+                    type="button"
+                    onClick={() => setPayerKind(k.id)}
+                    aria-pressed={payerKind === k.id}
+                    className={`h-10 rounded-xl text-[14px] font-semibold cursor-pointer transition ${payerKind === k.id ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'}`}
+                  >
+                    {k.label}
+                  </button>
+                ))}
+              </div>
+              {payerKind && (
+                <div className="p-2">
+                  {payerKind === 'person' ? (
+                    <PersonField value={payerName} onChange={setPayerName} people={people} placeholder={PAYER_KINDS[0].placeholder} tone="white" />
+                  ) : (
+                    <input
+                      value={payerName}
+                      onChange={(e) => setPayerName(e.target.value.slice(0, 60))}
+                      placeholder={PAYER_KINDS.find((k) => k.id === payerKind)?.placeholder}
+                      aria-label="Nom"
+                      className="w-full h-11 px-3.5 rounded-2xl bg-white text-[15px] text-slate-900 placeholder:text-slate-400 outline-none focus:ring-2 focus:ring-accent"
+                    />
+                  )}
+                </div>
+              )}
+            </Group>
+          )}
+
           <Group title="Note">
             <textarea
               value={note}
@@ -948,6 +1014,9 @@ const RecurringSheet: React.FC<{
                 cancelBy: kind !== 'bill' && direction === 'out' && cancel && cancelBy ? cancelBy : initial?.cancelBy ? '' : undefined,
                 note: note.trim() ? note.trim() : initial?.note ? '' : undefined,
                 until: untilValue ?? (initial?.until ? '' : undefined),
+                // Qui paie : réglé seulement quand la séparation est activée ; sinon on garde ce qu'il y avait
+                payerKind: splitOn && direction === 'out' ? payerKind || (initial?.payerKind ? '' : undefined) : initial?.payerKind,
+                payerName: splitOn && direction === 'out' ? (payerKind ? payerName.trim() || undefined : undefined) : initial?.payerName,
                 nextDate,
                 // Chaque mois / année : on retient le jour choisi (un 31 reste un 31 après février)
                 anchorDay: frequency === 'month' || frequency === 'year' ? Number(nextDate.slice(8, 10)) : undefined,
