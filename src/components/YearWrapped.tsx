@@ -104,7 +104,10 @@ export const YearWrapped: React.FC<{
           {/* « 20 » en blanc, « 26 » en jaune, puis « Wrapped » */}
           <div className="wrap-pop font-black leading-[0.9] tracking-tighter" style={{ fontSize: 132, animationDelay: '150ms' }}>
             <span style={{ color: WHITE }}>{String(year).slice(0, 2)}</span>
-            <span style={{ color: theme.hi, textShadow: `0 0 40px ${theme.a}88` }}>{String(year).slice(2)}</span>
+            <span className="relative inline-block">
+              <span aria-hidden className="wrap-glow absolute -inset-[30%] rounded-full pointer-events-none" style={{ background: `radial-gradient(circle, ${theme.a}55 0%, transparent 65%)` }} />
+              <span className="relative" style={{ color: theme.hi, textShadow: `0 0 30px ${theme.a}77` }}>{String(year).slice(2)}</span>
+            </span>
           </div>
           <div className="wrap-in font-extrabold tracking-tight leading-none mt-1" style={{ color: WHITE, fontSize: 58, animationDelay: '350ms' }}>
             Wrapped
@@ -558,9 +561,10 @@ const Backdrop: React.FC<{ accent: [string, string]; giant: string | null; style
   };
   const len = giant?.length ?? 0;
   return (
-    <div className="absolute inset-0 pointer-events-none" aria-hidden>
+    <div className="absolute inset-0 overflow-hidden pointer-events-none" aria-hidden>
       {/* Lueur générale */}
-      <span className="absolute inset-0" style={{ background: `radial-gradient(ellipse at 80% 0%, ${a}55 0%, transparent 55%), radial-gradient(ellipse at 0% 100%, ${b}44 0%, transparent 55%)` }} />
+      {/* (un peu plus grande que l'écran : elle dérive doucement sans laisser voir ses bords) */}
+      <span className="wrap-drift absolute -inset-[10%]" style={{ background: `radial-gradient(ellipse at 80% 0%, ${a}55 0%, transparent 55%), radial-gradient(ellipse at 0% 100%, ${b}44 0%, transparent 55%)` }} />
       {style === 'bands' && (
         <>
           {[0, 1, 2].map((i) => band(i, 'tr'))}

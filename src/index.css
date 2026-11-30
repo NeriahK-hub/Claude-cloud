@@ -939,9 +939,20 @@ html.keyboard-open .fixed.inset-0.z-50 > div:not(.overflow-y-auto) {
 @media (prefers-reduced-motion: reduce) {
   .wrap-band-tr, .wrap-band-bl, .wrap-giant { animation: none; }
 }
-.wrap-count { animation: wrap-count 2.4s ease-in-out infinite; }
-@keyframes wrap-count { 0%, 100% { filter: brightness(1); } 50% { filter: brightness(1.25); } }
-@media (prefers-reduced-motion: reduce) { .wrap-count { animation: none; } }
+/* Lueurs du Wrapped : elles respirent et bougent un peu (opacité et déplacement, jamais de filtre :
+   Safari sur iPhone dessinait un rectangle sombre autour d'un élément filtré) */
+.wrap-glow { animation: wrap-glow 5s ease-in-out infinite; will-change: transform, opacity; }
+@keyframes wrap-glow {
+  0%, 100% { opacity: 0.7; transform: translate(0, 0) scale(1); }
+  33% { opacity: 1; transform: translate(8%, -6%) scale(1.1); }
+  66% { opacity: 0.85; transform: translate(-7%, 5%) scale(0.95); }
+}
+.wrap-drift { animation: wrap-drift 14s ease-in-out infinite; will-change: transform; }
+@keyframes wrap-drift {
+  0%, 100% { transform: translate(0, 0) scale(1); }
+  50% { transform: translate(-4%, 3%) scale(1.06); }
+}
+@media (prefers-reduced-motion: reduce) { .wrap-glow, .wrap-drift { animation: none; } }
 /* Carte « Replay » : la boule de lumière respire doucement */
 .replay-orb { animation: replay-orb 6s ease-in-out infinite; }
 @keyframes replay-orb { 0%, 100% { transform: scale(1) translate(0, 0); opacity: 0.9; } 50% { transform: scale(1.12) translate(-12px, -10px); opacity: 1; } }

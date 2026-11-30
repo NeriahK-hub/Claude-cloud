@@ -101,7 +101,7 @@ export const BudgetsView: React.FC<BudgetsViewProps> = ({
   const total = global ? global.b.amount : rows.reduce((s, r) => s + r.b.amount, 0);
   const spent = global ? global.st.spent : rows.reduce((s, r) => s + r.st.spent, 0);
   const currency = global?.b.currency ?? rows[0]?.b.currency ?? main;
-  const money = (v: number, c = currency) => formatMoney(v, c);
+  const money = (v: number, c = currency) => formatMoney(v, c, { ...getPrefs(), decimals: 'auto' }); // pas de « ,00 »
   // Estimations (≈) : arrondies, sans centimes
   const about = (v: number, c = currency) => formatMoney(Math.round(v), c, { ...getPrefs(), decimals: 'never' });
 
@@ -188,31 +188,23 @@ export const BudgetsView: React.FC<BudgetsViewProps> = ({
         </div>
       ) : (
         <>
-          {/* Résumé : un anneau qui se remplit, ce qu'il reste en grand, puis trois repères */}
+          {/* Résumé : ce qu'il reste en grand, une barre, puis le rythme */}
           <div className="bg-white rounded-3xl border border-slate-100 p-5 mb-4">
-            <div className="flex items-center gap-4">
-              <Ring ratio={spent / (total || 1)} />
-              <div className="min-w-0 flex-1">
-                <div className="text-[13px] font-medium text-slate-500">
-                  {total - spent < 0 ? 'Dépassé de' : isNow ? 'Il te reste' : 'Non dépensé'}
-                </div>
-                <div className={`${money(Math.abs(total - spent)).length > 14 ? 'text-[20px]' : 'text-[26px]'} leading-tight font-bold tracking-tight tabular-nums break-words ${total - spent < 0 ? 'text-red-600' : 'text-slate-900'}`}>
-                  {money(Math.abs(total - spent))}
-                </div>
-                <div className="text-[12px] text-slate-400 mt-0.5">sur {money(total)}</div>
-                <div className="flex flex-wrap items-center gap-1.5 mt-2">
-                  <span className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[12px] font-semibold text-slate-700 tabular-nums" style={{ background: `${RING_COLOR(spent / (total || 1))}1f` }}>
-                    <span className="w-1.5 h-1.5 rounded-full" style={{ background: RING_COLOR(spent / (total || 1)) }} />
-                    {money(spent)} dépensés
-                  </span>
-                  {isNow && total - spent >= 0 && (
-                    <span className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[12px] font-semibold text-slate-500 bg-slate-100 whitespace-nowrap">
-                      <Clock className="w-3 h-3" />
-                      {daysLeft} jour{daysLeft > 1 ? 's' : ''}
-                    </span>
-                  )}
-                </div>
-              </div>
+            <div className="flex items-baseline justify-between gap-3">
+              <span className="text-[13px] font-medium text-slate-500">{total - spent < 0 ? 'Dépassé de' : isNow ? 'Il te reste' : 'Non dépensé'}</span>
+              {isNow && total - spent >= 0 && (
+                <span className="text-[12px] font-medium text-slate-400 whitespace-nowrap">
+                  encore {daysLeft} jour{daysLeft > 1 ? 's' : ''}
+                </span>
+              )}
+            </div>
+            <div className={`${money(Math.abs(total - spent)).length > 14 ? 'text-[26px]' : 'text-[34px]'} leading-tight font-bold tracking-tight tabular-nums mt-0.5 ${total - spent < 0 ? 'text-red-600' : 'text-slate-900'}`}>
+              {money(Math.abs(total - spent))}
+            </div>
+            <Bar ratio={spent / (total || 1)} big />
+            <div className="flex items-center justify-between gap-3 mt-2 text-[12px] text-slate-500 tabular-nums">
+              <span>{money(spent)} dépensés</span>
+              <span>sur {money(total)}</span>
             </div>
             {(range || rows.length === 1) && <PaceRows spent={spent} amount={total} range={range ?? rows[0].st} money={about} />}
           </div>
@@ -228,15 +220,18 @@ export const BudgetsView: React.FC<BudgetsViewProps> = ({
                 <div className="flex-1 min-w-0">
                   <div className="flex items-baseline justify-between gap-2">
                     <span className="text-[15px] font-semibold text-slate-900 truncate">{cat?.name ?? 'Toutes les dépenses'}</span>
-                    <span className="text-[12px] font-semibold tabular-nums text-slate-400 shrink-0">{Math.round(st.ratio * 100)} %</span>
+                    <span className={`text-[14px] font-bold tabular-nums shrink-0 ${st.left < 0 ? 'text-red-600' : 'text-slate-900'}`}>
+                      <span className="text-[12px] font-medium text-slate-400">{st.left < 0 ? 'dépassé ' : 'reste '}</span>
+                      {money(Math.abs(st.left), b.currency)}
+                    </span>
                   </div>
                   <Bar ratio={st.ratio} />
-                  <div className={`mt-1.5 text-[13px] font-semibold tabular-nums ${st.left < 0 ? 'text-red-600' : 'text-slate-700'}`}>
-                    {st.left < 0 ? `Dépassé de ${money(-st.left, b.currency)}` : `Reste ${money(st.left, b.currency)}`}
-                  </div>
-                  <div className="text-[12px] tabular-nums text-slate-500">
-                    {money(st.spent, b.currency)} dépensés sur {money(b.amount, b.currency)}
-                    {custom && ` · ${rangeText(st)}`}
+                  <div className="flex items-baseline justify-between gap-2 mt-1.5 text-[12px] tabular-nums text-slate-500">
+                    <span className="truncate">
+                      {money(st.spent, b.currency)} sur {money(b.amount, b.currency)}
+                      {custom && ` · ${rangeText(st)}`}
+                    </span>
+                    <span className={`shrink-0 ${st.left < 0 ? 'text-red-600 font-semibold' : ''}`}>{Math.round(st.ratio * 100)} %</span>
                   </div>
                 </div>
               </button>
@@ -353,106 +348,30 @@ export const BudgetsView: React.FC<BudgetsViewProps> = ({
 const PaceRows: React.FC<{ spent: number; amount: number; range: { start: Date; end: Date }; money: (v: number) => string }> = ({ spent, amount, range, money }) => {
   const p = budgetPace(spent, amount, range);
   const over = p.projected > amount;
-  const [help, setHelp] = useState(false);
-  // « 5 417 CDF » -> nombre en grand, « CDF » en petit : ça tient toujours dans la case
-  const split = (v: number): [string, string] => {
-    const t = money(v).trim();
-    const after = t.match(/^(.*\d)[\s\u00a0\u202f]*([^\d\s\u00a0\u202f].*)$/); // « 5 417 CDF », « 19 $US »
-    if (after) return [after[1], after[2]];
-    const before = t.match(/^([^\d\s\u00a0\u202f-]+)[\s\u00a0\u202f]*(.*\d)$/); // « $ 19 »
-    if (before) return [before[2], before[1]];
-    return [t, ''];
-  };
-  const tile = (label: [string, string], value: number | string, tone = 'text-slate-900') => {
-    let [num, unit] = typeof value === 'number' ? split(value) : [value, ''];
-    // Très grands montants : « 14,6 M » (un million et plus) pour tenir dans la case
-    if (typeof value === 'number' && Math.abs(value) >= 1e6) num = new Intl.NumberFormat('fr-FR', { notation: 'compact', maximumFractionDigits: 1 }).format(value);
-    const approx = typeof value === 'number' && Math.round(value) !== 0;
-    return (
-      <div className="rounded-2xl bg-slate-100 px-2.5 py-3 min-w-0 flex flex-col gap-1.5">
-        <div className="text-[12px] leading-tight font-medium text-slate-500">
-          <span className="block truncate">{label[0]}</span>
-          <span className="block truncate">{label[1]}</span>
-        </div>
-        <div className={`min-w-0 ${tone}`}>
-          <div className={`font-bold tabular-nums leading-tight whitespace-nowrap ${num.length > 9 ? 'text-[12px]' : num.length > 7 ? 'text-[14px]' : 'text-[17px]'}`}>
-            {approx && <span className="font-semibold opacity-60 mr-0.5">≈</span>}
-            {num}
-          </div>
-          {unit && <div className="text-[11px] font-semibold opacity-60">{unit}</div>}
-        </div>
-      </div>
-    );
-  };
+  const stat = (label: string, value: string, tone: string, right = false) => (
+    <div className={`min-w-0 flex-1 ${right ? 'text-right' : ''}`}>
+      <div className="text-[12px] text-slate-500">{label}</div>
+      <div className={`${value.length > 12 ? 'text-[15px]' : 'text-[17px]'} font-bold tabular-nums leading-tight whitespace-nowrap ${tone}`}>{value}</div>
+    </div>
+  );
   return (
     <>
-      <div className={`grid gap-2 mt-4 ${p.current ? 'grid-cols-3' : 'grid-cols-1'}`}>
-        {p.current && tile(['Tu peux', 'par jour'], spent >= amount ? 'Épuisé' : p.perDayAllowed, spent >= amount ? 'text-red-600' : 'text-emerald-600')}
-        {p.current && tile(['Prévu', 'à la fin'], p.projected, over ? 'text-red-600' : p.projected >= amount * 0.8 ? 'text-amber-600' : 'text-emerald-600')}
-        {tile(['Dépensé', 'par jour'], p.perDay, 'text-sky-500')}
+      <div className="flex items-start justify-between gap-3 mt-4 pt-4 border-t border-slate-100">
+        {p.current
+          ? stat('Possible par jour', spent >= amount ? 'Épuisé' : `≈ ${money(p.perDayAllowed)}`, spent >= amount ? 'text-red-600' : 'text-emerald-600')
+          : stat('Moyenne par jour', `≈ ${money(p.perDay)}`, 'text-slate-900')}
+        {p.current && spent > 0 && stat('Ta moyenne par jour', `≈ ${money(p.perDay)}`, 'text-slate-900', true)}
       </div>
-      {p.current && over && (
-        <p className="text-[12px] text-red-600 mt-2">À ce rythme, tu dépasseras de {money(p.projected - amount)}.</p>
-      )}
-      {p.current && !over && spent > 0 && (
-        p.projected >= amount * 0.8
-          ? <p className="text-[12px] text-amber-600 mt-2">Tu y arrives de justesse : à ce train-là, il ne te restera que {money(amount - p.projected)}.</p>
-          : <p className="text-[12px] text-emerald-600 mt-2">Tu es dans le bon rythme : à ce train-là, il te restera environ {money(amount - p.projected)}.</p>
-      )}
-      {/* Petite explication des trois cases, ouverte à la demande */}
-      {p.current && (
-        <>
-          <button
-            type="button"
-            onClick={() => setHelp((h) => !h)}
-            aria-expanded={help}
-            className="mt-3 inline-flex items-center gap-1.5 text-[12px] font-semibold text-slate-500 cursor-pointer"
-          >
-            <HelpCircle className="w-3.5 h-3.5" />
-            Que veulent dire ces chiffres ?
-            <ChevronDown className={`w-3.5 h-3.5 transition-transform duration-300 ${help ? 'rotate-180' : ''}`} />
-          </button>
-          <div className={`grid transition-[grid-template-rows,opacity] duration-300 ease-out ${help ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'}`}>
-            <ul className="overflow-hidden text-[12px] leading-snug text-slate-500 space-y-1.5 [&_b]:font-semibold [&_b]:text-slate-700">
-              <li className="pt-2"><b>Tu peux par jour</b> : ce que tu peux dépenser chaque jour pour finir sans dépasser.</li>
-              <li><b>Prévu à la fin</b> : ce que tu auras dépensé à la fin si tu continues comme maintenant.</li>
-              <li><b>Dépensé par jour</b> : ce que tu dépenses en moyenne chaque jour depuis le début.</li>
-            </ul>
-          </div>
-        </>
+      {p.current && spent > 0 && (
+        <p className={`text-[12px] mt-2.5 ${over ? 'text-red-600' : p.projected >= amount * 0.8 ? 'text-amber-600' : 'text-emerald-600'}`}>
+          {over
+            ? `À ce rythme, tu dépasseras de ${money(p.projected - amount)}.`
+            : p.projected >= amount * 0.8
+              ? `Tu y arrives de justesse : il te restera environ ${money(amount - p.projected)}.`
+              : `Bon rythme : il te restera environ ${money(amount - p.projected)}.`}
+        </p>
       )}
     </>
-  );
-};
-
-// Anneau de progression : vert, puis orange vers 80 %, rouge au-delà de 100 %
-const RING_COLOR = (r: number) => (r >= 1 ? '#EF4444' : r >= 0.8 ? '#F59E0B' : '#10B981');
-const Ring: React.FC<{ ratio: number }> = ({ ratio }) => {
-  const R = 34;
-  const C = 2 * Math.PI * R;
-  const shown = Math.min(1, Math.max(0, ratio));
-  return (
-    <div className="relative w-[84px] h-[84px] shrink-0">
-      <svg viewBox="0 0 84 84" className="w-full h-full -rotate-90">
-        <circle cx="42" cy="42" r={R} fill="none" strokeWidth="9" className="stroke-slate-100" />
-        <circle
-          cx="42"
-          cy="42"
-          r={R}
-          fill="none"
-          strokeWidth="9"
-          strokeLinecap="round"
-          stroke={RING_COLOR(ratio)}
-          strokeDasharray={C}
-          strokeDashoffset={C * (1 - shown)}
-          style={{ transition: 'stroke-dashoffset 0.8s cubic-bezier(0.22, 1, 0.36, 1)' }}
-        />
-      </svg>
-      <div className="absolute inset-0 flex flex-col items-center justify-center">
-        <span className="text-[17px] font-bold tabular-nums text-slate-900 leading-none">{Math.round(ratio * 100)}<span className="text-[11px]">%</span></span>
-        <span className="text-[10px] text-slate-400 mt-0.5">utilisé</span>
-      </div>
-    </div>
   );
 };
 
