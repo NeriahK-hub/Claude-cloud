@@ -6,7 +6,7 @@
 //   Remboursement de dette (je rends)-> je dois −
 import { DebtShare, Settings, Transaction } from '../types';
 import { convertBetween, toMain } from './money';
-import { shareTotals, waitingForMe } from './debtShares';
+import { isLive, shareTotals, waitingForMe } from './debtShares';
 
 export type DebtSide = 'receivable' | 'payable'; // on me doit / je dois
 
@@ -69,6 +69,7 @@ export interface DebtEntry {
   share?: DebtShare; // dette partagée avec la personne (les montants viennent du carnet commun)
   currency?: string; // devise des montants : celle de la dette partagée, ou celle choisie à la saisie si toutes ses opérations l'ont (sinon : devise principale)
   waiting?: number; // partagée : mouvements de l'autre qui attendent ma réponse
+  sent?: number; // partagée : mouvements que j'ai notés, en attente de l'autre (ou refusés) : pas encore comptés
   due?: string; // échéance la plus proche des prêts / emprunts du tour (AAAA-MM-JJ)
 }
 
@@ -166,7 +167,9 @@ export function debtsSummary(transactions: Transaction[], settings: Settings, sh
     const key = debtKey(sh.side, sh.person);
     const t = shareTotals(sh, settings);
     const last = t.current.reduce((m, x) => (x.date > m ? x.date : m), '');
-    map.set(key, { key, name: sh.person, side: sh.side, total: t.total, interest: t.interest, paid: t.paid, left: t.left, currency: t.currency, txs: [], last, share: sh, waiting: waitingForMe(sh, me) });
+    const sent = isLive(sh) ? sh.moves.filter((m) => m.pending && m.recordedBy === me && !m.deleteRequestedBy).length : 0;
+    const lastAll = sh.moves.reduce((m, x) => (x.date > m ? x.date : m), last);
+    map.set(key, { key, name: sh.person, side: sh.side, total: t.total, interest: t.interest, paid: t.paid, left: t.left, currency: t.currency, txs: [], last: lastAll, share: sh, waiting: waitingForMe(sh, me), sent });
   }
   // Tri sur le reste ramené à la devise principale (une dette peut garder sa propre devise)
   const inMain = (e: DebtEntry) => (e.currency ? toMain(e.left, e.currency, settings) : e.left);

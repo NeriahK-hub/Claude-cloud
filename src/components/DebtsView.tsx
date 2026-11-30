@@ -84,7 +84,8 @@ export const DebtsView: React.FC<DebtsViewProps> = ({ transactions, settings, on
 
   const entries = useMemo(() => debtsSummary(transactions, settings, shared?.shares, shared?.me), [transactions, settings, shared?.shares, shared?.me]);
   // Réglé = plus rien à payer et rien qui attend ma réponse
-  const isOpen = (e: DebtEntry) => e.left > 0.004 || (e.waiting ?? 0) > 0;
+  // (un mouvement que j'ai noté et que l'autre n'a pas encore confirmé ne compte pas encore, mais on le montre)
+  const isOpen = (e: DebtEntry) => e.left > 0.004 || (e.waiting ?? 0) > 0 || (e.sent ?? 0) > 0;
   const open = entries.filter((e) => e.side === side && isOpen(e));
   const settled = entries.filter((e) => e.side === side && !isOpen(e));
   // Montants d'une ligne : dans la devise de la dette (partagée, ou choisie à la saisie), sinon la principale
@@ -156,6 +157,8 @@ export const DebtsView: React.FC<DebtsViewProps> = ({ transactions, settings, on
           <div className="mt-1.5 flex items-center justify-between gap-2 text-[12px] text-slate-500">
             {(e.waiting ?? 0) > 0 ? (
               <span className="px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 text-[11px] font-bold">{e.waiting} à confirmer</span>
+            ) : (e.sent ?? 0) > 0 ? (
+              <span className="px-2 py-0.5 rounded-full bg-slate-500/10 text-slate-600 text-[11px] font-bold">En attente de {e.name.split(' ')[0]}</span>
             ) : (
               <span className="tabular-nums">{Math.round(ratio * 100)} % remboursé</span>
             )}
